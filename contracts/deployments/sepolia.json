@@ -1,0 +1,7 @@
+{
+  "network": "sepolia",
+  "contractAddress": "0x0F6447f4e1317eeCa9Ae949Ae5DD5397C697b71b",
+  "verifierAddress": "0x408D6Daa1D986bcDAaF327BACd4452Bdcc2E6368",
+  "deployerAddress": "0x408D6Daa1D986bcDAaF327BACd4452Bdcc2E6368",
+  "deployedAt": "2026-06-28T11:19:38.957Z"
+}

@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+venv/
+__pycache__/
+*.pyc
+
+# Environment secrets — never commit real keys
+.env
+!.env.example
+
+# Build output
+dist/
+build/
+
+# Hardhat — artifacts/cache are regenerable build output, NOT deployment
+# records. deployments/ (contract addresses, ABI) is intentionally kept
+# and committed since it contains no secrets and lets the backend
+# auto-discover the deployed contract address.
+contracts/artifacts/
+contracts/cache/
+
+# Backend storage (local SQLite DB + mock biometric template store)
+backend/storage/app.db
+backend/storage/mock_ipfs/*
+!backend/storage/mock_ipfs/.gitkeep
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+*.log

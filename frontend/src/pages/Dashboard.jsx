@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useState } from "react";
+import Card from "../components/Card";
+import Button from "../components/Button";
+import FaceCapture from "../components/FaceCapture";
+import { api } from "../api/client";
+import { getActiveSession } from "../utils/wallet";
+
+export default function Dashboard() {
+  const walletAddress = getActiveSession();
+
+  const [balance, setBalance] = useState(null);
+  const [users, setUsers] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  const [depositAmount, setDepositAmount] = useState("");
+  const [depositing, setDepositing] = useState(false);
+
+  const [txModalOpen, setTxModalOpen] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!walletAddress) return;
+    try {
+      const [bal, hist, allUsers] = await Promise.all([
+        api.getBalance(walletAddress),
+        api.getHistory(walletAddress),
+        api.listUsers(),
+      ]);
+      setBalance(bal.balance);
+      setHistory(hist);
+      setUsers(allUsers.filter((u) => u.wallet_address !== walletAddress));
+      setNotFound(false);
+    } catch (err) {
+      if (err.message.includes("not registered")) setNotFound(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [walletAddress]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  if (!walletAddress) {
+    return <EmptyState message="No active session. Please enroll or log in from the home page first." />;
+  }
+
+  if (loading) {
+    return <EmptyState message="Loading your wallet..." />;
+  }
+
+  if (notFound) {
+    return <EmptyState message="This wallet isn't registered on-chain yet. Please enroll first." />;
+  }
+
+  return (
+    <div style={styles.container}>
+      <section style={styles.balanceSection}>
+        <Card style={styles.balanceCard}>
+          <span style={styles.balanceLabel}>Wallet balance</span>
+          <span style={styles.balanceValue}>
+            {balance?.toFixed(2)} <span style={styles.unit}>BIO</span>
+          </span>
+          <span className="mono" style={styles.address}>
+            {walletAddress}
+          </span>
+        </Card>
+
+        <Card style={styles.depositCard}>
+          <span style={styles.cardHeading}>Top up balance</span>
+          <p style={styles.cardSubtext}>
+            Simulated faucet for demo purposes — adds testnet play-money to your on-chain balance.
+          </p>
+          <div style={styles.depositRow}>
+            <input
+              style={styles.amountInput}
+              type="number"
+              min="0"
+              placeholder="Amount"
+              value={depositAmount}
+              onChange={(e) => setDepositAmount(e.target.value)}
+            />
+            <Button
+              variant="secondary"
+              disabled={depositing || !depositAmount}
+              onClick={async () => {
+                setDepositing(true);
+                try {
+                  await api.deposit({ wallet_address: walletAddress, amount: parseFloat(depositAmount) });
+                  setDepositAmount("");
+                  await refresh();
+                } catch (err) {
+                  alert(err.message);
+                } finally {
+                  setDepositing(false);
+                }
+              }}
+            >
+              {depositing ? "Adding..." : "Add funds"}
+            </Button>
+          </div>
+        </Card>
+      </section>
+
+      <section>
+        <div style={styles.sectionHeader}>
+          <h2 style={styles.sectionTitle}>Send a transaction</h2>
+          <p style={styles.sectionSubtitle}>
+            Every transfer requires a fresh, live biometric match against your enrolled face
+            before it reaches the blockchain.
+          </p>
+        </div>
+        <Button onClick={() => setTxModalOpen(true)} disabled={users.length === 0}>
+          {users.length === 0 ? "No other registered users yet" : "New transaction"}
+        </Button>
+      </section>
+
+      <section>
+        <h2 style={styles.sectionTitle}>Transaction history</h2>
+        <TransactionHistory history={history} />
+      </section>
+
+      {txModalOpen && (
+        <TransactionModal
+          users={users}
+          walletAddress={walletAddress}
+          onClose={() => setTxModalOpen(false)}
+          onComplete={() => {
+            setTxModalOpen(false);
+            refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function TransactionModal({ users, walletAddress, onClose, onComplete }) {
+  const [recipient, setRecipient] = useState(users[0]?.wallet_address ?? "");
+  const [amount, setAmount] = useState("");
+  const [stage, setStage] = useState("form"); // form | capture | submitting | result
+  const [resultMsg, setResultMsg] = useState(null);
+  const [resultOk, setResultOk] = useState(null);
+
+  async function handleCapture({ descriptor, livenessPassed }) {
+    setStage("submitting");
+    try {
+      const response = await api.authorizeTransaction({
+        from_wallet: walletAddress,
+        to_wallet: recipient,
+        amount: parseFloat(amount),
+        face_descriptor: descriptor,
+        liveness_passed: livenessPassed,
+      });
+      setResultOk(response.success);
+      setResultMsg(response.message);
+    } catch (err) {
+      setResultOk(false);
+      setResultMsg(err.message);
+    } finally {
+      setStage("result");
+    }
+  }
+
+  return (
+    <div style={styles.modalOverlay} onClick={onClose}>
+      <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+        {stage === "form" && (
+          <>
+            <h3 style={{ marginBottom: "1.25rem" }}>New transaction</h3>
+            <label style={styles.fieldLabel}>
+              <span>Recipient</span>
+              <select
+                style={styles.input}
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+              >
+                {users.map((u) => (
+                  <option key={u.wallet_address} value={u.wallet_address}>
+                    {u.full_name} — {u.wallet_address.slice(0, 8)}...
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ ...styles.fieldLabel, marginTop: "1rem" }}>
+              <span>Amount</span>
+              <input
+                style={styles.input}
+                type="number"
+                min="0"
+                placeholder="0.00"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+              />
+            </label>
+            <div style={styles.modalActions}>
+              <Button variant="secondary" onClick={onClose}>Cancel</Button>
+              <Button disabled={!amount || !recipient} onClick={() => setStage("capture")}>
+                Continue to biometric verification
+              </Button>
+            </div>
+          </>
+        )}
+
+        {stage === "capture" && (
+          <>
+            <h3 style={{ marginBottom: "1rem" }}>Verify it's you</h3>
+            <FaceCapture mode="verify" onCapture={handleCapture} />
+          </>
+        )}
+
+        {stage === "submitting" && (
+          <div style={styles.centered}>
+            <p style={styles.statusText}>Checking biometric match and submitting to the blockchain...</p>
+          </div>
+        )}
+
+        {stage === "result" && (
+          <div style={styles.centered}>
+            <div
+              style={{
+                ...styles.resultBanner,
+                background: resultOk ? "var(--color-success-dim)" : "var(--color-error-dim)",
+                color: resultOk ? "var(--color-success)" : "var(--color-error)",
+              }}
+            >
+              {resultOk ? "Transaction authorized" : "Transaction blocked"}
+            </div>
+            <p style={{ color: "var(--color-text-secondary)", fontSize: "0.88rem", margin: "1rem 0 1.5rem" }}>
+              {resultMsg}
+            </p>
+            <Button fullWidth onClick={onComplete}>Done</Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TransactionHistory({ history }) {
+  if (history.length === 0) {
+    return (
+      <Card>
+        <p style={{ color: "var(--color-text-muted)", fontSize: "0.88rem", textAlign: "center" }}>
+          No transactions yet. Send your first one above.
+        </p>
+      </Card>
+    );
+  }
+
+  return (
+    <Card style={{ padding: 0, overflow: "hidden" }}>
+      {history.map((tx, i) => (
+        <div
+          key={i}
+          style={{
+            ...styles.historyRow,
+            borderBottom: i < history.length - 1 ? "1px solid var(--color-border)" : "none",
+          }}
+        >
+          <div style={styles.historyLeft}>
+            <span
+              style={{
+                ...styles.statusBadge,
+                background: tx.success ? "var(--color-success-dim)" : "var(--color-error-dim)",
+                color: tx.success ? "var(--color-success)" : "var(--color-error)",
+              }}
+            >
+              {tx.success ? "Authorized" : "Blocked"}
+            </span>
+            <span className="mono" style={styles.historyTo}>
+              → {tx.to_wallet.slice(0, 10)}...
+            </span>
+          </div>
+          <div style={styles.historyRight}>
+            <span style={styles.historyAmount}>{tx.amount.toFixed(2)} BIO</span>
+            <span style={styles.historyDate}>{new Date(tx.created_at).toLocaleString()}</span>
+          </div>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+function EmptyState({ message }) {
+  return (
+    <div style={{ textAlign: "center", padding: "4rem 1rem", color: "var(--color-text-secondary)" }}>
+      {message}
+    </div>
+  );
+}
+
+const styles = {
+  container: { display: "flex", flexDirection: "column", gap: "2.5rem" },
+  balanceSection: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.25rem" },
+  balanceCard: { display: "flex", flexDirection: "column", gap: "0.4rem" },
+  balanceLabel: { fontSize: "0.8rem", color: "var(--color-text-secondary)" },
+  balanceValue: { fontFamily: "var(--font-display)", fontSize: "2.1rem", fontWeight: 600 },
+  unit: { fontSize: "1rem", color: "var(--color-text-secondary)", fontWeight: 500 },
+  address: { fontSize: "0.72rem", color: "var(--color-text-muted)", marginTop: "0.4rem" },
+  depositCard: { display: "flex", flexDirection: "column", gap: "0.4rem" },
+  cardHeading: { fontWeight: 600, fontSize: "0.95rem" },
+  cardSubtext: { fontSize: "0.8rem", color: "var(--color-text-muted)", lineHeight: 1.5 },
+  depositRow: { display: "flex", gap: "0.6rem", marginTop: "0.5rem" },
+  amountInput: {
+    flex: 1,
+    background: "var(--color-surface-raised)",
+    border: "1px solid var(--color-border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "0.6rem 0.8rem",
+    color: "var(--color-text-primary)",
+    fontSize: "0.9rem",
+  },
+  sectionHeader: { marginBottom: "1rem" },
+  sectionTitle: { fontSize: "1.2rem", marginBottom: "0.4rem" },
+  sectionSubtitle: { fontSize: "0.85rem", color: "var(--color-text-secondary)" },
+  historyRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "0.9rem 1.25rem",
+  },
+  historyLeft: { display: "flex", alignItems: "center", gap: "0.75rem" },
+  historyRight: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.2rem" },
+  statusBadge: {
+    fontSize: "0.72rem",
+    fontWeight: 600,
+    padding: "0.25rem 0.6rem",
+    borderRadius: "999px",
+  },
+  historyTo: { fontSize: "0.82rem", color: "var(--color-text-secondary)" },
+  historyAmount: { fontSize: "0.88rem", fontWeight: 600 },
+  historyDate: { fontSize: "0.72rem", color: "var(--color-text-muted)" },
+  modalOverlay: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(0,0,0,0.6)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 100,
+  },
+  modal: {
+    background: "var(--color-surface)",
+    border: "1px solid var(--color-border)",
+    borderRadius: "var(--radius-md)",
+    padding: "1.75rem",
+    width: 380,
+    maxWidth: "90vw",
+  },
+  fieldLabel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.4rem",
+    fontSize: "0.8rem",
+    color: "var(--color-text-secondary)",
+    fontWeight: 500,
+  },
+  input: {
+    background: "var(--color-surface-raised)",
+    border: "1px solid var(--color-border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "0.6rem 0.8rem",
+    color: "var(--color-text-primary)",
+    fontSize: "0.9rem",
+  },
+  modalActions: { display: "flex", justifyContent: "flex-end", gap: "0.6rem", marginTop: "1.5rem" },
+  centered: { display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" },
+  statusText: { color: "var(--color-text-secondary)", fontSize: "0.88rem" },
+  resultBanner: {
+    padding: "0.6rem 1.2rem",
+    borderRadius: "999px",
+    fontWeight: 600,
+    fontSize: "0.9rem",
+  },
+};
