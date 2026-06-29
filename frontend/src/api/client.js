@@ -1,7 +1,14 @@
 import axios from "axios";
 
+// In local development, VITE_API_BASE_URL is unset, so this falls back to
+// "/api", which Vite's dev server proxies to the local backend (see
+// vite.config.js). In production (Vercel/Netlify), there is no dev
+// server or proxy, so VITE_API_BASE_URL must be set to the deployed
+// backend's full URL (e.g. https://biochain-backend.onrender.com/api).
+const baseURL = import.meta.env.VITE_API_BASE_URL || "/api";
+
 const client = axios.create({
-  baseURL: "/api",
+  baseURL,
   headers: { "Content-Type": "application/json" },
 });
 
