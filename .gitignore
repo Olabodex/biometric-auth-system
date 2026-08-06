@@ -7,6 +7,9 @@ __pycache__/
 # Environment secrets — never commit real keys
 .env
 !.env.example
+# Backups/variants of .env still contain keys (e.g. .env.localhost.bak)
+.env.*
+!.env.example
 
 # Build output
 dist/
@@ -19,8 +22,13 @@ build/
 contracts/artifacts/
 contracts/cache/
 
-# Backend storage (local SQLite DB + mock biometric template store)
-backend/storage/app.db
+# Backend storage (local SQLite DBs + mock biometric template store).
+# Matched by pattern, not by name: DATABASE_URL can point at any file
+# (app.db, app-sepolia.db, ...), and each holds encrypted biometric
+# templates and user PII that must never reach the repo.
+backend/storage/*.db
+backend/storage/*.db.bak-*
+backend/storage/*.sqlite3
 backend/storage/mock_ipfs/*
 !backend/storage/mock_ipfs/.gitkeep
 

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import FaceCapture from "../components/FaceCapture";
+import RecognitionStats from "../components/RecognitionStats";
 import { api } from "../api/client";
-import { getActiveSession } from "../utils/wallet";
+import { getActiveSession, setActiveSession } from "../utils/wallet";
 
-export default function Dashboard() {
+export default function Dashboard({ onLogout }) {
+  const navigate = useNavigate();
   const walletAddress = getActiveSession();
 
   const [balance, setBalance] = useState(null);
@@ -18,6 +21,10 @@ export default function Dashboard() {
   const [depositing, setDepositing] = useState(false);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
+
+  // Bumped after each transaction so the stats panel refetches: every
+  // authorization attempt (success or failure) changes the recognition rate.
+  const [statsKey, setStatsKey] = useState(0);
 
   const refresh = useCallback(async () => {
     if (!walletAddress) return;
@@ -42,29 +49,43 @@ export default function Dashboard() {
     refresh();
   }, [refresh]);
 
+  /**
+   * Ends the session only. Deliberately does NOT call clearWallet(): that
+   * would erase this browser's private key, which is unrecoverable and
+   * unrelated to being logged in. Logging back in needs a face, not a key.
+   */
+  function handleLogout() {
+    setActiveSession(null);
+    onLogout?.();
+    navigate("/");
+  }
+
   if (!walletAddress) {
     return <EmptyState message="No active session. Please enroll or log in from the home page first." />;
   }
-
-  if (loading) {
-    return <EmptyState message="Loading your wallet..." />;
-  }
-
-  if (notFound) {
-    return <EmptyState message="This wallet isn't registered on-chain yet. Please enroll first." />;
-  }
+  if (loading) return <EmptyState message="Loading your wallet..." />;
+  if (notFound) return <EmptyState message="This wallet isn't registered on-chain yet. Please enroll first." />;
 
   return (
     <div style={styles.container}>
+      <div style={styles.topBar}>
+        <span style={styles.sessionLabel}>
+          Signed in as <span className="mono" style={styles.sessionAddress}>
+            {walletAddress.slice(0, 10)}...{walletAddress.slice(-6)}
+          </span>
+        </span>
+        <button style={styles.logoutBtn} onClick={handleLogout}>
+          Log out
+        </button>
+      </div>
+
       <section style={styles.balanceSection}>
         <Card style={styles.balanceCard}>
           <span style={styles.balanceLabel}>Wallet balance</span>
           <span style={styles.balanceValue}>
             {balance?.toFixed(2)} <span style={styles.unit}>BIO</span>
           </span>
-          <span className="mono" style={styles.address}>
-            {walletAddress}
-          </span>
+          <span className="mono" style={styles.address}>{walletAddress}</span>
         </Card>
 
         <Card style={styles.depositCard}>
@@ -117,8 +138,13 @@ export default function Dashboard() {
       </section>
 
       <section>
+        <h2 style={styles.sectionTitle}>System performance</h2>
+        <RecognitionStats key={statsKey} walletAddress={walletAddress} />
+      </section>
+
+      <section>
         <h2 style={styles.sectionTitle}>Transaction history</h2>
-        <TransactionHistory history={history} />
+        <TransactionHistory history={history} walletAddress={walletAddress} />
       </section>
 
       {txModalOpen && (
@@ -128,6 +154,7 @@ export default function Dashboard() {
           onClose={() => setTxModalOpen(false)}
           onComplete={() => {
             setTxModalOpen(false);
+            setStatsKey((k) => k + 1);
             refresh();
           }}
         />
@@ -139,9 +166,11 @@ export default function Dashboard() {
 function TransactionModal({ users, walletAddress, onClose, onComplete }) {
   const [recipient, setRecipient] = useState(users[0]?.wallet_address ?? "");
   const [amount, setAmount] = useState("");
-  const [stage, setStage] = useState("form"); // form | capture | submitting | result
+  const [stage, setStage] = useState("form");
   const [resultMsg, setResultMsg] = useState(null);
   const [resultOk, setResultOk] = useState(null);
+  const [txHash, setTxHash] = useState(null);
+  const [explorerUrl, setExplorerUrl] = useState(null);
 
   async function handleCapture({ descriptor, livenessPassed }) {
     setStage("submitting");
@@ -155,6 +184,8 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
       });
       setResultOk(response.success);
       setResultMsg(response.message);
+      setTxHash(response.tx_hash ?? null);
+      setExplorerUrl(response.explorer_url ?? null);
     } catch (err) {
       setResultOk(false);
       setResultMsg(err.message);
@@ -171,11 +202,7 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
             <h3 style={{ marginBottom: "1.25rem" }}>New transaction</h3>
             <label style={styles.fieldLabel}>
               <span>Recipient</span>
-              <select
-                style={styles.input}
-                value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
-              >
+              <select style={styles.input} value={recipient} onChange={(e) => setRecipient(e.target.value)}>
                 {users.map((u) => (
                   <option key={u.wallet_address} value={u.wallet_address}>
                     {u.full_name} — {u.wallet_address.slice(0, 8)}...
@@ -218,18 +245,36 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
 
         {stage === "result" && (
           <div style={styles.centered}>
-            <div
-              style={{
-                ...styles.resultBanner,
-                background: resultOk ? "var(--color-success-dim)" : "var(--color-error-dim)",
-                color: resultOk ? "var(--color-success)" : "var(--color-error)",
-              }}
-            >
+            <div style={{
+              ...styles.resultBanner,
+              background: resultOk ? "var(--color-success-dim)" : "var(--color-error-dim)",
+              color: resultOk ? "var(--color-success)" : "var(--color-error)",
+            }}>
               {resultOk ? "Transaction authorized" : "Transaction blocked"}
             </div>
             <p style={{ color: "var(--color-text-secondary)", fontSize: "0.88rem", margin: "1rem 0 1.5rem" }}>
               {resultMsg}
             </p>
+            {txHash && (
+              <div style={styles.receiptBox}>
+                <span style={styles.receiptLabel}>Transaction hash</span>
+                <span className="mono" style={styles.receiptHash}>{txHash}</span>
+                {explorerUrl ? (
+                  <a
+                    href={explorerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={styles.explorerLink}
+                  >
+                    View on Etherscan ↗
+                  </a>
+                ) : (
+                  <span style={styles.explorerHint}>
+                    Local development chain — no public explorer available.
+                  </span>
+                )}
+              </div>
+            )}
             <Button fullWidth onClick={onComplete}>Done</Button>
           </div>
         )}
@@ -238,7 +283,7 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
   );
 }
 
-function TransactionHistory({ history }) {
+function TransactionHistory({ history, walletAddress }) {
   if (history.length === 0) {
     return (
       <Card>
@@ -251,34 +296,56 @@ function TransactionHistory({ history }) {
 
   return (
     <Card style={{ padding: 0, overflow: "hidden" }}>
-      {history.map((tx, i) => (
-        <div
-          key={i}
-          style={{
-            ...styles.historyRow,
-            borderBottom: i < history.length - 1 ? "1px solid var(--color-border)" : "none",
-          }}
-        >
-          <div style={styles.historyLeft}>
-            <span
-              style={{
+      {history.map((tx, i) => {
+        const isSent = tx.direction === "sent";
+        const counterparty = isSent ? tx.to_wallet : tx.from_wallet;
+        return (
+          <div
+            key={i}
+            style={{
+              ...styles.historyRow,
+              borderBottom: i < history.length - 1 ? "1px solid var(--color-border)" : "none",
+            }}
+          >
+            <div style={styles.historyLeft}>
+              <span style={{
                 ...styles.statusBadge,
-                background: tx.success ? "var(--color-success-dim)" : "var(--color-error-dim)",
-                color: tx.success ? "var(--color-success)" : "var(--color-error)",
-              }}
-            >
-              {tx.success ? "Authorized" : "Blocked"}
-            </span>
-            <span className="mono" style={styles.historyTo}>
-              → {tx.to_wallet.slice(0, 10)}...
-            </span>
+                background: !tx.success
+                  ? "var(--color-error-dim)"
+                  : isSent
+                  ? "var(--color-accent-dim)"
+                  : "var(--color-success-dim)",
+                color: !tx.success
+                  ? "var(--color-error)"
+                  : isSent
+                  ? "var(--color-accent)"
+                  : "var(--color-success)",
+              }}>
+                {!tx.success ? "Blocked" : isSent ? "Sent" : "Received"}
+              </span>
+              <span className="mono" style={styles.historyTo}>
+                {isSent ? "→" : "←"} {counterparty.slice(0, 10)}...
+              </span>
+            </div>
+            <div style={styles.historyRight}>
+              <span style={styles.historyAmount}>
+                {isSent ? "-" : "+"}{tx.amount.toFixed(2)} BIO
+              </span>
+              <span style={styles.historyDate}>{new Date(tx.created_at).toLocaleString()}</span>
+              {tx.explorer_url && (
+                <a
+                  href={tx.explorer_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={styles.historyExplorerLink}
+                >
+                  Etherscan ↗
+                </a>
+              )}
+            </div>
           </div>
-          <div style={styles.historyRight}>
-            <span style={styles.historyAmount}>{tx.amount.toFixed(2)} BIO</span>
-            <span style={styles.historyDate}>{new Date(tx.created_at).toLocaleString()}</span>
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </Card>
   );
 }
@@ -293,6 +360,26 @@ function EmptyState({ message }) {
 
 const styles = {
   container: { display: "flex", flexDirection: "column", gap: "2.5rem" },
+  topBar: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: "1rem",
+    marginBottom: "-1rem",
+  },
+  sessionLabel: { fontSize: "0.8rem", color: "var(--color-text-muted)" },
+  sessionAddress: { color: "var(--color-text-secondary)" },
+  logoutBtn: {
+    background: "transparent",
+    border: "1px solid var(--color-border)",
+    borderRadius: "var(--radius-sm)",
+    color: "var(--color-text-secondary)",
+    padding: "0.45rem 0.9rem",
+    fontSize: "0.82rem",
+    fontWeight: 500,
+    cursor: "pointer",
+    fontFamily: "inherit",
+  },
   balanceSection: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.25rem" },
   balanceCard: { display: "flex", flexDirection: "column", gap: "0.4rem" },
   balanceLabel: { fontSize: "0.8rem", color: "var(--color-text-secondary)" },
@@ -332,6 +419,48 @@ const styles = {
   historyTo: { fontSize: "0.82rem", color: "var(--color-text-secondary)" },
   historyAmount: { fontSize: "0.88rem", fontWeight: 600 },
   historyDate: { fontSize: "0.72rem", color: "var(--color-text-muted)" },
+  historyExplorerLink: {
+    fontSize: "0.72rem",
+    color: "var(--color-accent)",
+    textDecoration: "none",
+    fontWeight: 500,
+  },
+  receiptBox: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "0.35rem",
+    width: "100%",
+    background: "var(--color-surface-raised)",
+    border: "1px solid var(--color-border)",
+    borderRadius: "var(--radius-sm)",
+    padding: "0.75rem",
+    marginBottom: "1.25rem",
+  },
+  receiptLabel: {
+    fontSize: "0.7rem",
+    textTransform: "uppercase",
+    letterSpacing: "0.04em",
+    color: "var(--color-text-muted)",
+  },
+  receiptHash: {
+    fontSize: "0.68rem",
+    color: "var(--color-text-secondary)",
+    wordBreak: "break-all",
+    lineHeight: 1.45,
+  },
+  explorerLink: {
+    fontSize: "0.8rem",
+    fontWeight: 600,
+    color: "var(--color-accent)",
+    textDecoration: "none",
+    marginTop: "0.15rem",
+  },
+  explorerHint: {
+    fontSize: "0.7rem",
+    color: "var(--color-text-muted)",
+    marginTop: "0.15rem",
+  },
   modalOverlay: {
     position: "fixed",
     inset: 0,

@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     template_encryption_key: str = ""
     face_match_threshold: float = 0.55
 
+    # Enforce "one face = one identity" at enrolment (see routes/register.py).
+    # Defaults to True because that is the correct security posture; set
+    # ENFORCE_FACE_UNIQUENESS=false in .env to let a single tester enrol
+    # several profiles with their own face.
+    enforce_face_uniqueness: bool = True
+
     database_url: str = f"sqlite:///{BACKEND_DIR / 'storage' / 'app.db'}"
     mock_ipfs_dir: Path = BACKEND_DIR / "storage" / "mock_ipfs"
 

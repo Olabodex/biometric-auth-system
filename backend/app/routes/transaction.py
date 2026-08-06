@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -12,33 +13,33 @@ from app.models.schemas import (
     TransactionRequest,
     TransactionResponse,
 )
+from app.services.attempt_recorder import record_attempt
 from app.services.blockchain_service import blockchain_service
 from app.services.encryption_service import encryption_service
 from app.services.face_match_service import face_match_service
 from app.services.ipfs_service import ipfs_service
+from app.services.stats_service import (
+    CAT_FACE_MISMATCH,
+    CAT_INSUFFICIENT_BALANCE,
+    CAT_LIVENESS_FAILED,
+    CAT_ONCHAIN_REJECTED,
+    CAT_SYSTEM_ERROR,
+)
 
 router = APIRouter(prefix="/api/transaction", tags=["transactions"])
 
-# Simulated demo currency uses 2 decimal places represented as integer
-# "cents" on-chain, so 10.50 units == 1050 wei-equivalent for our contract.
 SCALE = 100
 
 
 @router.post("/deposit", response_model=BalanceResponse)
 def deposit(payload: DepositRequest):
-    """Top up a registered user's simulated on-chain balance — this models
-    a faucet so the demo wallet has funds to send, since this is a
-    prototype (Chapter 1.5 Scope: 'demonstration prototype rather than a
-    production ready platform')."""
     if not blockchain_service.is_registered(payload.wallet_address):
         raise HTTPException(status_code=404, detail="Wallet is not registered on-chain.")
-
     amount_scaled = int(round(payload.amount * SCALE))
     try:
         blockchain_service.deposit(payload.wallet_address, amount_scaled)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Deposit failed: {exc}")
-
     balance_scaled = blockchain_service.get_balance(payload.wallet_address)
     return BalanceResponse(wallet_address=payload.wallet_address, balance=balance_scaled / SCALE)
 
@@ -53,23 +54,6 @@ def get_balance(wallet_address: str):
 
 @router.post("/authorize", response_model=TransactionResponse)
 def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get_db)):
-    """The core flow this whole project is about (Chapter 3.3.3
-    'Authentication and Transaction Authorization'):
-
-      1. User initiates a transaction from the wallet dashboard.        [frontend]
-      2. System prompts for biometric verification.                    [frontend]
-      3. User provides a live biometric sample.                        [frontend]
-      4. Liveness detection confirms a live sample.                     <- checked here
-      5. System extracts features, generates a template, and compares
-         it against the ENROLLED template fetched from off-chain
-         storage.                                                       <- checked here
-      6. Only if it matches do we compute the same hash that was
-         registered at enrolment time and submit it to the smart
-         contract's authorizeTransaction(), which independently
-         re-verifies the hash matches on-chain before moving funds.     <- on-chain check
-      7. Transaction is executed on blockchain.
-      8. User receives a transaction confirmation.
-    """
     if len(payload.face_descriptor) != 128:
         raise HTTPException(status_code=400, detail="Expected a 128-dimensional face descriptor.")
 
@@ -82,7 +66,6 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
             status_code=404, detail="Recipient wallet is not a registered user of this system."
         )
 
-    # --- Liveness gate ---------------------------------------------------
     if not payload.liveness_passed:
         log = TransactionLog(
             from_wallet=payload.from_wallet,
@@ -93,13 +76,20 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
             liveness_passed=False,
         )
         db.add(log)
+        record_attempt(
+            db,
+            wallet_address=payload.from_wallet,
+            attempt_type="transaction",
+            success=False,
+            failure_category=CAT_LIVENESS_FAILED,
+            commit=False,
+        )
         db.commit()
         return TransactionResponse(
             success=False,
-            message="Transaction blocked: liveness check failed. This looks like a spoofed biometric sample.",
+            message="Transaction blocked: liveness check failed.",
         )
 
-    # --- Off-chain face match against the enrolled template --------------
     encrypted_template = ipfs_service.get(ipfs_service.cid_from_uri(user.template_uri))
     stored_descriptor = encryption_service.decrypt_template(encrypted_template)
     matched, distance = face_match_service.is_match(stored_descriptor, payload.face_descriptor)
@@ -115,6 +105,16 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
             liveness_passed=True,
         )
         db.add(log)
+        record_attempt(
+            db,
+            wallet_address=payload.from_wallet,
+            attempt_type="transaction",
+            success=False,
+            failure_category=CAT_FACE_MISMATCH,
+            face_match_distance=distance,
+            threshold=face_match_service.threshold,
+            commit=False,
+        )
         db.commit()
         return TransactionResponse(
             success=False,
@@ -122,12 +122,7 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
             face_match_distance=round(distance, 4),
         )
 
-    # --- Biometric verified off-chain — now bind it on-chain --------------
-    # Recompute the SAME hash that was registered, by re-hashing the
-    # encrypted template we just fetched (the contract never sees the raw
-    # descriptor, only this hash).
     presented_hash_hex = "0x" + hashlib.sha256(encrypted_template).hexdigest()
-
     amount_scaled = int(round(payload.amount * SCALE))
 
     try:
@@ -138,24 +133,68 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
             presented_hash_hex=presented_hash_hex,
         )
     except Exception as exc:
+        # Biometrics passed but the chain call failed. Recorded as a
+        # non-biometric rejection so it doesn't count against the
+        # recognition rate.
+        record_attempt(
+            db,
+            wallet_address=payload.from_wallet,
+            attempt_type="transaction",
+            success=False,
+            failure_category=CAT_SYSTEM_ERROR,
+            face_match_distance=distance,
+            threshold=face_match_service.threshold,
+        )
         raise HTTPException(status_code=502, detail=f"Blockchain transaction failed: {exc}")
 
     if not onchain_success:
+        # authorizeTransaction returns a bare bool, so the two rejection
+        # paths (template-hash mismatch, insufficient balance) are only
+        # distinguishable via events. Comparing the on-chain balance
+        # recovers which one it was, giving an accurate failure category
+        # instead of the previous "one or the other" guess.
+        try:
+            insufficient = blockchain_service.get_balance(payload.from_wallet) < amount_scaled
+        except Exception:
+            insufficient = False
+
+        if insufficient:
+            category = CAT_INSUFFICIENT_BALANCE
+            reason = "On-chain authorization rejected: insufficient balance."
+            message = "Transaction rejected by the smart contract: insufficient balance."
+        else:
+            category = CAT_ONCHAIN_REJECTED
+            reason = "On-chain authorization rejected: biometric template hash mismatch."
+            message = (
+                "Transaction rejected by the smart contract: the stored biometric "
+                "template hash did not match."
+            )
+
         log = TransactionLog(
             from_wallet=payload.from_wallet,
             to_wallet=payload.to_wallet,
             amount=payload.amount,
             success=False,
-            reason="On-chain authorization rejected (hash mismatch or insufficient balance).",
+            reason=reason,
             face_match_distance=distance,
             liveness_passed=True,
             tx_hash=tx_hash,
         )
         db.add(log)
+        record_attempt(
+            db,
+            wallet_address=payload.from_wallet,
+            attempt_type="transaction",
+            success=False,
+            failure_category=category,
+            face_match_distance=distance,
+            threshold=face_match_service.threshold,
+            commit=False,
+        )
         db.commit()
         return TransactionResponse(
             success=False,
-            message="Transaction rejected by the smart contract (insufficient balance or hash mismatch).",
+            message=message,
             tx_hash=tx_hash,
             face_match_distance=round(distance, 4),
         )
@@ -170,25 +209,62 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
         tx_hash=tx_hash,
     )
     db.add(log)
+    record_attempt(
+        db,
+        wallet_address=payload.from_wallet,
+        attempt_type="transaction",
+        success=True,
+        face_match_distance=distance,
+        threshold=face_match_service.threshold,
+        commit=False,
+    )
     db.commit()
 
     new_balance_scaled = blockchain_service.get_balance(payload.from_wallet)
-
     return TransactionResponse(
         success=True,
         message="Transaction authorized and recorded on-chain.",
         tx_hash=tx_hash,
+        explorer_url=blockchain_service.explorer_tx_url(tx_hash),
         face_match_distance=round(distance, 4),
         new_balance=new_balance_scaled / SCALE,
     )
 
 
-@router.get("/history/{wallet_address}", response_model=list[TransactionHistoryItem])
+@router.get("/history/{wallet_address}")
 def get_history(wallet_address: str, db: Session = Depends(get_db)):
-    logs = (
+    """Returns both sent AND received transactions for a wallet,
+    ordered by most recent first, with a 'direction' field on each."""
+    sent = (
         db.query(TransactionLog)
         .filter(TransactionLog.from_wallet == wallet_address)
-        .order_by(TransactionLog.created_at.desc())
         .all()
     )
-    return logs
+    received = (
+        db.query(TransactionLog)
+        .filter(
+            TransactionLog.to_wallet == wallet_address,
+            TransactionLog.success == True,
+        )
+        .all()
+    )
+
+    def to_dict(log, direction):
+        return {
+            "from_wallet": log.from_wallet,
+            "to_wallet": log.to_wallet,
+            "amount": log.amount,
+            "success": log.success,
+            "reason": log.reason,
+            "tx_hash": log.tx_hash,
+            "explorer_url": blockchain_service.explorer_tx_url(log.tx_hash),
+            "created_at": log.created_at.isoformat(),
+            "direction": direction,
+        }
+
+    all_logs = (
+        [to_dict(l, "sent") for l in sent] +
+        [to_dict(l, "received") for l in received]
+    )
+    all_logs.sort(key=lambda x: x["created_at"], reverse=True)
+    return all_logs

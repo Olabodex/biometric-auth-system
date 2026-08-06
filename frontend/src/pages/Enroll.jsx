@@ -4,7 +4,12 @@ import Card from "../components/Card";
 import Button from "../components/Button";
 import FaceCapture from "../components/FaceCapture";
 import { api } from "../api/client";
-import { getOrCreateWallet, clearWallet, setActiveSession } from "../utils/wallet";
+import {
+  getOrCreateWallet,
+  clearWallet,
+  setActiveSession,
+  getActiveSession,
+} from "../utils/wallet";
 
 const MODES = {
   SELECT: "select",
@@ -13,6 +18,9 @@ const MODES = {
   REGISTER_CAPTURE: "register_capture",
   SUBMITTING: "submitting",
   DONE: "done",
+  DELETE_CONFIRM: "delete_confirm",
+  DELETE_CAPTURE: "delete_capture",
+  DELETE_DONE: "delete_done",
 };
 
 export default function Enroll({ onEnrolled }) {
@@ -25,6 +33,7 @@ export default function Enroll({ onEnrolled }) {
   const [form, setForm] = useState({ fullName: "", email: "" });
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const [deleteResult, setDeleteResult] = useState(null);
 
   useEffect(() => {
     loadUsers();
@@ -58,7 +67,40 @@ export default function Enroll({ onEnrolled }) {
   function backToSelect() {
     setSelectedUser(null);
     setError(null);
+    setDeleteResult(null);
     setMode(MODES.SELECT);
+  }
+
+  function startDelete(user) {
+    setSelectedUser(user);
+    setError(null);
+    setMode(MODES.DELETE_CONFIRM);
+  }
+
+  async function handleDeleteCapture({ descriptor, livenessPassed }) {
+    setMode(MODES.SUBMITTING);
+    setError(null);
+    try {
+      const response = await api.deleteUser(selectedUser.wallet_address, {
+        wallet_address: selectedUser.wallet_address,
+        face_descriptor: descriptor,
+        liveness_passed: livenessPassed,
+      });
+      // If the deleted profile was the one logged in on this browser, that
+      // session now points at a profile the backend no longer has, so end it.
+      if (getActiveSession() === selectedUser.wallet_address) {
+        setActiveSession(null);
+        onEnrolled?.(null);
+      }
+      setDeleteResult(response);
+      setMode(MODES.DELETE_DONE);
+      loadUsers();
+    } catch (err) {
+      // A face mismatch is the expected failure here, not an exception —
+      // stay on the capture step so the owner can retry.
+      setError(err.message);
+      setMode(MODES.DELETE_CAPTURE);
+    }
   }
 
   async function handleLoginCapture({ descriptor, livenessPassed }) {
@@ -151,20 +193,26 @@ export default function Enroll({ onEnrolled }) {
             {!usersLoading && users.length > 0 && (
               <div style={styles.userList}>
                 {users.map((u) => (
-                  <button
-                    key={u.wallet_address}
-                    style={styles.userRow}
-                    onClick={() => startLogin(u)}
-                  >
-                    <span style={styles.userAvatar}>{u.full_name.charAt(0).toUpperCase()}</span>
-                    <span style={styles.userInfo}>
-                      <span style={styles.userName}>{u.full_name}</span>
-                      <span className="mono" style={styles.userAddress}>
-                        {u.wallet_address.slice(0, 8)}...{u.wallet_address.slice(-6)}
+                  <div key={u.wallet_address} style={styles.userRow}>
+                    <button style={styles.userMain} onClick={() => startLogin(u)}>
+                      <span style={styles.userAvatar}>{u.full_name.charAt(0).toUpperCase()}</span>
+                      <span style={styles.userInfo}>
+                        <span style={styles.userName}>{u.full_name}</span>
+                        <span className="mono" style={styles.userAddress}>
+                          {u.wallet_address.slice(0, 8)}...{u.wallet_address.slice(-6)}
+                        </span>
                       </span>
-                    </span>
-                    <span style={styles.userAction}>Log in →</span>
-                  </button>
+                      <span style={styles.userAction}>Log in →</span>
+                    </button>
+                    <button
+                      style={styles.deleteIconBtn}
+                      onClick={() => startDelete(u)}
+                      title={`Delete ${u.full_name}'s profile`}
+                      aria-label={`Delete ${u.full_name}'s profile`}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -230,6 +278,93 @@ export default function Enroll({ onEnrolled }) {
           </div>
         )}
 
+        {mode === MODES.DELETE_CONFIRM && selectedUser && (
+          <div>
+            <h3 style={{ marginBottom: "0.5rem" }}>Delete this profile?</h3>
+            <div style={styles.deleteTarget}>
+              <span style={styles.userAvatar}>
+                {selectedUser.full_name.charAt(0).toUpperCase()}
+              </span>
+              <span style={styles.userInfo}>
+                <span style={styles.userName}>{selectedUser.full_name}</span>
+                <span className="mono" style={styles.userAddress}>
+                  {selectedUser.wallet_address}
+                </span>
+              </span>
+            </div>
+
+            <p style={styles.deleteBody}>
+              This permanently removes the profile, its encrypted biometric template,
+              and all local transaction history. It cannot be undone.
+            </p>
+
+            <div style={styles.warnBox}>
+              <strong style={styles.warnTitle}>The blockchain record stays</strong>
+              <p style={styles.warnText}>
+                The smart contract has no deregister function, so this wallet remains
+                registered on-chain permanently and can never enrol again. Registering
+                afterwards will create a new wallet address.
+              </p>
+            </div>
+
+            <p style={styles.deleteBody}>
+              You'll need to verify with <strong>{selectedUser.full_name}'s</strong> face
+              before anything is deleted.
+            </p>
+
+            <div style={styles.deleteActions}>
+              <Button variant="secondary" onClick={backToSelect}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => setMode(MODES.DELETE_CAPTURE)}>
+                Continue to verification
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {mode === MODES.DELETE_CAPTURE && selectedUser && (
+          <div style={styles.captureWrap}>
+            <h3 style={{ marginBottom: "0.25rem" }}>Verify to delete</h3>
+            <p style={styles.statusText}>
+              Only {selectedUser.full_name} can delete this profile. Look at the camera
+              to confirm.
+            </p>
+            <FaceCapture mode="verify" onCapture={handleDeleteCapture} />
+            {error && <p style={styles.error}>{error}</p>}
+            <button style={styles.backLink} onClick={backToSelect}>
+              ← Cancel
+            </button>
+          </div>
+        )}
+
+        {mode === MODES.DELETE_DONE && deleteResult && (
+          <div style={styles.centered}>
+            <TrashIcon size={36} color="var(--color-error)" />
+            <h3 style={{ marginTop: "0.75rem" }}>Profile deleted</h3>
+            <div style={styles.resultBox}>
+              <ResultRow label="Wallet" value={deleteResult.wallet_address} />
+              <ResultRow
+                label="Template"
+                value={deleteResult.template_deleted ? "Deleted" : "Not found"}
+              />
+              <ResultRow
+                label="History removed"
+                value={`${deleteResult.deleted_transaction_logs} tx, ${deleteResult.deleted_auth_attempts} attempts`}
+              />
+            </div>
+            {deleteResult.still_registered_onchain && (
+              <p style={styles.onchainNote}>
+                This wallet is still registered on-chain and cannot be reused for a new
+                enrolment.
+              </p>
+            )}
+            <Button onClick={backToSelect} fullWidth>
+              Back to user list
+            </Button>
+          </div>
+        )}
+
         {mode === MODES.SUBMITTING && (
           <div style={styles.centered}>
             <Spinner />
@@ -289,6 +424,20 @@ function Spinner() {
   );
 }
 
+function TrashIcon({ size = 15, color = "currentColor" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6"
+        stroke={color}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function SuccessIcon() {
   return (
     <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
@@ -314,14 +463,85 @@ const styles = {
   },
   userRow: {
     display: "flex",
-    alignItems: "center",
-    gap: "0.75rem",
-    padding: "0.65rem 0.8rem",
+    alignItems: "stretch",
+    gap: "0.35rem",
     background: "var(--color-surface-raised)",
     border: "1px solid var(--color-border)",
     borderRadius: "var(--radius-sm)",
+    overflow: "hidden",
+  },
+  userMain: {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.75rem",
+    padding: "0.65rem 0.8rem",
+    background: "transparent",
+    border: "none",
     textAlign: "left",
-    width: "100%",
+    flex: 1,
+    minWidth: 0,
+    cursor: "pointer",
+    fontFamily: "inherit",
+  },
+  deleteIconBtn: {
+    background: "transparent",
+    border: "none",
+    borderLeft: "1px solid var(--color-border)",
+    color: "var(--color-text-muted)",
+    // Wide enough to be a comfortable hit target next to the row button.
+    padding: "0 0.85rem",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    flexShrink: 0,
+  },
+  deleteTarget: {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.75rem",
+    padding: "0.7rem 0.8rem",
+    background: "var(--color-surface-raised)",
+    border: "1px solid var(--color-border)",
+    borderRadius: "var(--radius-sm)",
+    margin: "0.9rem 0 1rem",
+  },
+  deleteBody: {
+    fontSize: "0.85rem",
+    color: "var(--color-text-secondary)",
+    lineHeight: 1.6,
+    marginBottom: "1rem",
+  },
+  warnBox: {
+    background: "var(--color-error-dim)",
+    border: "1px solid rgba(239, 68, 68, 0.25)",
+    borderRadius: "var(--radius-sm)",
+    padding: "0.8rem 0.9rem",
+    marginBottom: "1rem",
+  },
+  warnTitle: {
+    display: "block",
+    fontSize: "0.82rem",
+    color: "var(--color-error)",
+    marginBottom: "0.3rem",
+  },
+  warnText: {
+    fontSize: "0.78rem",
+    color: "var(--color-text-secondary)",
+    lineHeight: 1.55,
+    margin: 0,
+  },
+  deleteActions: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: "0.6rem",
+    marginTop: "1.25rem",
+  },
+  onchainNote: {
+    fontSize: "0.76rem",
+    color: "var(--color-text-muted)",
+    lineHeight: 1.55,
+    marginBottom: "1.25rem",
+    textAlign: "center",
   },
   userAvatar: {
     width: 34,

@@ -32,6 +32,12 @@ export const api = {
 
   getUser: (walletAddress) => client.get(`/users/${walletAddress}`).then((r) => r.data),
 
+  // Deleting a profile requires a live biometric match proving ownership,
+  // so this carries the same payload as a login. POST, not DELETE: the
+  // proof is a 128-float descriptor and DELETE bodies are unreliable.
+  deleteUser: (walletAddress, payload) =>
+    client.post(`/users/${walletAddress}/delete`, payload).then((r) => r.data),
+
   deposit: (payload) => client.post("/transaction/deposit", payload).then((r) => r.data),
 
   getBalance: (walletAddress) =>
@@ -42,4 +48,11 @@ export const api = {
 
   getHistory: (walletAddress) =>
     client.get(`/transaction/history/${walletAddress}`).then((r) => r.data),
+
+  // Recognition-rate statistics. Passing a wallet also returns that user's
+  // own figures alongside the system-wide ones.
+  getStats: (walletAddress) =>
+    client
+      .get("/stats", { params: walletAddress ? { wallet_address: walletAddress } : {} })
+      .then((r) => r.data),
 };

@@ -76,6 +76,35 @@ class MockIPFSService:
     def to_uri(self, cid: str) -> str:
         return f"mock-ipfs://{cid}"
 
+    def delete(self, cid: str) -> bool:
+        """Removes a stored object. Returns True if something was deleted.
+
+        Real IPFS has no true delete (content is immutable and may be pinned
+        by other peers), but this mock is a private store, so profile
+        deletion can and should physically remove the encrypted biometric
+        template rather than leaving it orphaned on disk.
+
+        Missing objects are not an error: callers are deleting, and an
+        already-absent template means the desired end state already holds.
+        """
+        if self._use_db:
+            db = SessionLocal()
+            try:
+                obj = db.query(BlobObject).filter(BlobObject.cid == cid).first()
+                if obj is None:
+                    return False
+                db.delete(obj)
+                db.commit()
+                return True
+            finally:
+                db.close()
+        else:
+            file_path = self._dir / cid
+            if not file_path.exists():
+                return False
+            file_path.unlink()
+            return True
+
     def cid_from_uri(self, uri: str) -> str:
         if not uri.startswith("mock-ipfs://"):
             raise ValueError(f"Not a mock-ipfs URI: {uri}")

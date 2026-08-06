@@ -3,11 +3,13 @@ import hashlib
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models.db_models import User
 from app.models.schemas import RegisterRequest, RegisterResponse
 from app.services.blockchain_service import blockchain_service
 from app.services.encryption_service import encryption_service
+from app.services.face_match_service import face_match_service
 from app.services.ipfs_service import ipfs_service
 
 router = APIRouter(prefix="/api/register", tags=["registration"])
@@ -27,6 +29,22 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
             detail="Liveness check did not pass. Please retry enrolment with a live camera feed.",
         )
 
+    existing_name = (
+        db.query(User)
+        .filter(User.full_name.ilike(payload.full_name.strip()))
+        .first()
+    )
+    if existing_name:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"A user named '{existing_name.full_name}' already exists. "
+                "If this is you, please log in instead of registering again. "
+                "If you're a different person, please use a distinguishing name "
+                "(e.g. add a surname or initial)."
+            ),
+        )
+
     existing_email = db.query(User).filter(User.email == payload.email).first()
     if existing_email:
         raise HTTPException(status_code=409, detail="A user with this email already exists.")
@@ -40,9 +58,42 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
             status_code=409, detail="This wallet address is already registered on-chain."
         )
 
+    # --- Step 0b: face uniqueness check across ALL enrolled users -----
+    # Security property: one face = one identity. Prevent someone from
+    # registering a profile using a face already enrolled under a
+    # different account, which would let that face authorize transactions
+    # from the wrong wallet.
+    #
+    # Disabled via ENFORCE_FACE_UNIQUENESS=false so a single developer can
+    # enrol several test profiles with their own face. Off, the property
+    # above does not hold — keep it enabled for any real demo or evaluation,
+    # since it is the control that stops one face owning several wallets.
+    if settings.enforce_face_uniqueness:
+        all_users = db.query(User).filter(User.template_uri.isnot(None)).all()
+        for existing_user in all_users:
+            try:
+                encrypted = ipfs_service.get(ipfs_service.cid_from_uri(existing_user.template_uri))
+                stored_descriptor = encryption_service.decrypt_template(encrypted)
+                matched, distance = face_match_service.is_match(
+                    stored_descriptor, payload.face_descriptor
+                )
+                if matched:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "This face is already enrolled under a different account. "
+                            "Each person may only have one registered identity. "
+                            "If you already have an account, please log in instead."
+                        ),
+                    )
+            except HTTPException:
+                raise
+            except Exception:
+                # If we can't read a stored template for any reason, skip
+                # that user rather than blocking a legitimate new registration.
+                continue
+
     # --- Step 1: encrypt the biometric template -----------------------
-    # Chapter 3 data flow: "Biometric features are extracted and a
-    # template is generated" -> "Template is encrypted and stored in IPFS"
     encrypted_template = encryption_service.encrypt_template(payload.face_descriptor)
 
     # --- Step 2: store the ENCRYPTED template off-chain (mock-IPFS) ----
@@ -50,10 +101,6 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
     template_uri = ipfs_service.to_uri(cid)
 
     # --- Step 3: hash the encrypted template for on-chain registration -
-    # We hash the ENCRYPTED bytes (not the raw descriptor) so the on-chain
-    # hash can be deterministically recomputed by re-fetching from
-    # mock-IPFS without ever exposing the raw biometric vector anywhere
-    # outside this one encrypt step.
     template_hash_bytes = hashlib.sha256(encrypted_template).digest()
     template_hash_hex = "0x" + template_hash_bytes.hex()
 

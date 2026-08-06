@@ -1,7 +1,21 @@
+from typing import Optional
+
 from web3 import Web3
 from web3.middleware import ExtraDataToPOAMiddleware
 
 from app.config import load_contract_abi, load_contract_address, settings
+
+# Block explorer base URLs, keyed by EIP-155 chain ID. Local development
+# chains (Hardhat/Anvil, 31337) are deliberately absent: their blocks exist
+# only on your machine, so there is no public explorer that could resolve a
+# tx hash. Callers must treat a missing entry as "no link available" rather
+# than falling back to a mainnet URL, which would show a misleading 404.
+EXPLORER_BASE_URLS = {
+    1: "https://etherscan.io",
+    11155111: "https://sepolia.etherscan.io",
+    17000: "https://holesky.etherscan.io",
+    560048: "https://hoodi.etherscan.io",
+}
 
 
 class BlockchainService:
@@ -32,6 +46,29 @@ class BlockchainService:
 
         self.verifier_account = self.w3.eth.account.from_key(settings.verifier_private_key)
         self.verifier_address = self.verifier_account.address
+
+        # Cached once at startup: the chain we are actually connected to
+        # decides which block explorer (if any) can resolve our tx hashes.
+        self.chain_id = self.w3.eth.chain_id
+
+    def explorer_tx_url(self, tx_hash: Optional[str]) -> Optional[str]:
+        """Public block-explorer URL for a transaction hash.
+
+        Returns None when there is nothing sensible to link to — either no
+        hash was recorded, or the active chain is a local/unknown network
+        with no public explorer. Callers should omit the link entirely in
+        that case rather than rendering a dead one.
+        """
+        if not tx_hash:
+            return None
+        base = EXPLORER_BASE_URLS.get(self.chain_id)
+        if not base:
+            return None
+        # web3.py v7 returns HexBytes.hex() WITHOUT a 0x prefix, while hashes
+        # read back from the database may already carry one. Normalize so the
+        # URL always has exactly one prefix.
+        normalized = tx_hash if tx_hash.startswith("0x") else f"0x{tx_hash}"
+        return f"{base}/tx/{normalized}"
 
     def _send_tx(self, function_call) -> str:
         """Builds, signs, and sends a transaction from the verifier account.

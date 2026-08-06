@@ -55,6 +55,42 @@ class TransactionLog(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class AuthAttempt(Base):
+    """Every biometric authentication attempt, for recognition-rate stats.
+
+    This is the evaluation dataset behind the dashboard's recognition-rate
+    figure (see services/stats_service.py). TransactionLog deliberately
+    doesn't serve this purpose: it only covers transactions, so dashboard
+    logins — the bulk of real authentication events — would be invisible.
+
+    The key field is `failure_category`, a STABLE enum-like slug. Free-text
+    `reason` strings embed distances and thresholds, so grouping by them
+    would produce one bucket per attempt and no usable breakdown.
+
+    Biometric vs non-biometric matters for the arithmetic: only failures
+    where the biometric system itself misjudged should count against the
+    recognition rate. An insufficient-balance rejection is a wallet
+    problem — the face was recognised correctly — so it is recorded here
+    but excluded from the rate's denominator.
+    """
+
+    __tablename__ = "auth_attempts"
+
+    id = Column(String, primary_key=True, default=_uuid)
+    wallet_address = Column(String, nullable=False, index=True)
+    # "login" (routes/verify.py) or "transaction" (routes/transaction.py)
+    attempt_type = Column(String, nullable=False, index=True)
+    success = Column(Boolean, nullable=False, index=True)
+    # None on success; one of stats_service.FAILURE_CATEGORIES otherwise.
+    failure_category = Column(String, nullable=True, index=True)
+    # True when the failure reflects biometric judgement (match/liveness);
+    # False for wallet/chain errors. Always False for successes.
+    is_biometric_failure = Column(Boolean, nullable=False, default=False)
+    face_match_distance = Column(Float, nullable=True)
+    threshold = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
 class BlobObject(Base):
     """DB-backed replacement for local-disk mock-IPFS storage.
 

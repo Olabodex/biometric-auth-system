@@ -17,7 +17,7 @@ export default function App() {
       <Layout walletAddress={walletAddress}>
         <Routes>
           <Route path="/" element={<Enroll onEnrolled={setWalletAddress} />} />
-          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/dashboard" element={<Dashboard onLogout={() => setWalletAddress(null)} />} />
         </Routes>
       </Layout>
     </BrowserRouter>

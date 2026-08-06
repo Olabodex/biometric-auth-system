@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import Base, engine
-from app.routes import register, transaction, users, verify
+from app.routes import register, stats, transaction, users, verify
 
 # Create DB tables on startup if they don't exist yet.
 Base.metadata.create_all(bind=engine)
@@ -31,6 +31,7 @@ app.include_router(register.router)
 app.include_router(verify.router)
 app.include_router(transaction.router)
 app.include_router(users.router)
+app.include_router(stats.router)
 
 
 @app.get("/api/health")
