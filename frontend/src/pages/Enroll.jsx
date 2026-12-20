@@ -40,12 +40,13 @@ export default function Enroll({ onEnrolled }) {
   }, []);
 
   async function loadUsers() {
+    setError(null);
     setUsersLoading(true);
     try {
       const list = await api.listUsers();
       setUsers(list);
-    } catch {
-      // Non-fatal — the registration flow still works without this list.
+    } catch (err) {
+      setError(err.message);
       setUsers([]);
     } finally {
       setUsersLoading(false);
@@ -176,19 +177,23 @@ export default function Enroll({ onEnrolled }) {
       <div style={styles.heroRow}>
         <h1 style={styles.title}>Biometric identity access</h1>
         <p style={styles.subtitle}>
-          Log in with your face if you've already enrolled, or register a new identity. Every
-          transaction is cryptographically bound to a live biometric match anchored on the
-          Sepolia testnet.
+          This demo shows profiles created in this browser. Use a sample name and email.
+          Wallet addresses and transactions are public on Sepolia.
         </p>
       </div>
 
       <Card style={{ maxWidth: 460, margin: "0 auto" }}>
         {mode === MODES.SELECT && (
           <div>
-            <h3 style={styles.sectionHeading}>Returning users</h3>
+            <h3 style={styles.sectionHeading}>Profiles in this browser</h3>
+            {error && (
+              <p role="alert" style={styles.error}>
+                {error} <button style={styles.backLink} onClick={loadUsers}>Retry</button>
+              </p>
+            )}
             {usersLoading && <p style={styles.statusText}>Loading registered users...</p>}
-            {!usersLoading && users.length === 0 && (
-              <p style={styles.emptyText}>No one has enrolled on this system yet.</p>
+            {!usersLoading && !error && users.length === 0 && (
+              <p style={styles.emptyText}>Register your first profile to try face login.</p>
             )}
             {!usersLoading && users.length > 0 && (
               <div style={styles.userList}>

@@ -3,6 +3,7 @@ import hashlib
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.demo import profiles
 from app.config import settings
 from app.database import get_db
 from app.models.db_models import User
@@ -30,7 +31,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
         )
 
     existing_name = (
-        db.query(User)
+        profiles(db)
         .filter(User.full_name.ilike(payload.full_name.strip()))
         .first()
     )
@@ -45,11 +46,11 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
             ),
         )
 
-    existing_email = db.query(User).filter(User.email == payload.email).first()
+    existing_email = profiles(db).filter(User.email == payload.email).first()
     if existing_email:
         raise HTTPException(status_code=409, detail="A user with this email already exists.")
 
-    existing_wallet = db.query(User).filter(User.wallet_address == payload.wallet_address).first()
+    existing_wallet = profiles(db).filter(User.wallet_address == payload.wallet_address).first()
     if existing_wallet:
         raise HTTPException(status_code=409, detail="This wallet address is already registered.")
 
@@ -58,7 +59,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
             status_code=409, detail="This wallet address is already registered on-chain."
         )
 
-    # --- Step 0b: face uniqueness check across ALL enrolled users -----
+    # --- Step 0b: face uniqueness check within this demo -----
     # Security property: one face = one identity. Prevent someone from
     # registering a profile using a face already enrolled under a
     # different account, which would let that face authorize transactions
@@ -69,7 +70,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
     # above does not hold — keep it enabled for any real demo or evaluation,
     # since it is the control that stops one face owning several wallets.
     if settings.enforce_face_uniqueness:
-        all_users = db.query(User).filter(User.template_uri.isnot(None)).all()
+        all_users = profiles(db).filter(User.template_uri.isnot(None)).all()
         for existing_user in all_users:
             try:
                 encrypted = ipfs_service.get(ipfs_service.cid_from_uri(existing_user.template_uri))
@@ -116,6 +117,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
 
     # --- Step 5: persist off-chain profile metadata ---------------------
     user = User(
+        demo_id=db.info["demo_id"],
         full_name=payload.full_name,
         email=payload.email,
         wallet_address=payload.wallet_address,

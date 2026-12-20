@@ -84,13 +84,13 @@ export default function RecognitionStats({ walletAddress }) {
           <p style={styles.subtitle}>
             {scope === "user"
               ? "Your own authentication attempts"
-              : "All authentication attempts across the system"}
+              : "Authentication attempts in this browser"}
           </p>
         </div>
         {stats.user && (
           <div style={styles.toggle} role="group" aria-label="Statistics scope">
             <ScopeButton active={scope === "system"} onClick={() => setScope("system")}>
-              System
+              This demo
             </ScopeButton>
             <ScopeButton active={scope === "user"} onClick={() => setScope("user")}>
               Mine

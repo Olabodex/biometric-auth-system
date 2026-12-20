@@ -1,7 +1,7 @@
 import { Wallet } from "ethers";
 
 const STORAGE_KEY = "biochain_wallet";
-const SESSION_KEY = "biochain_active_session";
+const SESSION_KEY = "biochain_demo_active_session_v1";
 
 /**
  * This is a DEMONSTRATION PROTOTYPE (see Chapter 1.5 Scope of Study).

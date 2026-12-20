@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.db_models import TransactionLog, User
+from app.demo import require_profile
+from app.models.db_models import TransactionLog
 from app.models.schemas import (
     BalanceResponse,
     DepositRequest,
@@ -32,7 +33,8 @@ SCALE = 100
 
 
 @router.post("/deposit", response_model=BalanceResponse)
-def deposit(payload: DepositRequest):
+def deposit(payload: DepositRequest, db: Session = Depends(get_db)):
+    require_profile(db, payload.wallet_address)
     if not blockchain_service.is_registered(payload.wallet_address):
         raise HTTPException(status_code=404, detail="Wallet is not registered on-chain.")
     amount_scaled = int(round(payload.amount * SCALE))
@@ -45,7 +47,8 @@ def deposit(payload: DepositRequest):
 
 
 @router.get("/balance/{wallet_address}", response_model=BalanceResponse)
-def get_balance(wallet_address: str):
+def get_balance(wallet_address: str, db: Session = Depends(get_db)):
+    require_profile(db, wallet_address)
     if not blockchain_service.is_registered(wallet_address):
         raise HTTPException(status_code=404, detail="Wallet is not registered on-chain.")
     balance_scaled = blockchain_service.get_balance(wallet_address)
@@ -57,10 +60,8 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
     if len(payload.face_descriptor) != 128:
         raise HTTPException(status_code=400, detail="Expected a 128-dimensional face descriptor.")
 
-    user = db.query(User).filter(User.wallet_address == payload.from_wallet).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="Sender wallet is not registered.")
-
+    user = require_profile(db, payload.from_wallet)
+    require_profile(db, payload.to_wallet)
     if not blockchain_service.is_registered(payload.to_wallet):
         raise HTTPException(
             status_code=404, detail="Recipient wallet is not a registered user of this system."
@@ -235,6 +236,7 @@ def authorize_transaction(payload: TransactionRequest, db: Session = Depends(get
 def get_history(wallet_address: str, db: Session = Depends(get_db)):
     """Returns both sent AND received transactions for a wallet,
     ordered by most recent first, with a 'direction' field on each."""
+    require_profile(db, wallet_address)
     sent = (
         db.query(TransactionLog)
         .filter(TransactionLog.from_wallet == wallet_address)

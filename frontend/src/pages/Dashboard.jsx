@@ -133,12 +133,12 @@ export default function Dashboard({ onLogout }) {
           </p>
         </div>
         <Button onClick={() => setTxModalOpen(true)} disabled={users.length === 0}>
-          {users.length === 0 ? "No other registered users yet" : "New transaction"}
+          {users.length === 0 ? "Add a second profile to send funds" : "New transaction"}
         </Button>
       </section>
 
       <section>
-        <h2 style={styles.sectionTitle}>System performance</h2>
+        <h2 style={styles.sectionTitle}>Demo performance</h2>
         <RecognitionStats key={statsKey} walletAddress={walletAddress} />
       </section>
 

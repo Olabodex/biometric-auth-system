@@ -7,9 +7,26 @@ import axios from "axios";
 // backend's full URL (e.g. https://biochain-backend.onrender.com/api).
 const baseURL = import.meta.env.VITE_API_BASE_URL || "/api";
 
+// This secret belongs to the browser profile, independently of face login.
+const demoKey = "biochain_demo_v1";
+function demoToken() {
+  let token = localStorage.getItem(demoKey);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    token = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem(demoKey, token);
+  }
+  return token;
+}
+
 const client = axios.create({
   baseURL,
   headers: { "Content-Type": "application/json" },
+});
+
+client.interceptors.request.use((config) => {
+  config.headers.Authorization = `Bearer ${demoToken()}`;
+  return config;
 });
 
 // Normalizes FastAPI's error shape ({ detail: "..." }) into a plain message
@@ -50,7 +67,7 @@ export const api = {
     client.get(`/transaction/history/${walletAddress}`).then((r) => r.data),
 
   // Recognition-rate statistics. Passing a wallet also returns that user's
-  // own figures alongside the system-wide ones.
+  // own figures alongside the demo totals.
   getStats: (walletAddress) =>
     client
       .get("/stats", { params: walletAddress ? { wallet_address: walletAddress } : {} })

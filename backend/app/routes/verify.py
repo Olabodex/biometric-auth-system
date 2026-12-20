@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.db_models import User
+from app.demo import require_profile
 from app.models.schemas import VerifyRequest, VerifyResponse
 from app.services.attempt_recorder import record_attempt
 from app.services.encryption_service import encryption_service
@@ -28,6 +28,7 @@ def verify_user(payload: VerifyRequest, db: Session = Depends(get_db)):
     if len(payload.face_descriptor) != 128:
         raise HTTPException(status_code=400, detail="Expected a 128-dimensional face descriptor.")
 
+    user = require_profile(db, payload.wallet_address)
     if not payload.liveness_passed:
         record_attempt(
             db,
@@ -42,13 +43,6 @@ def verify_user(payload: VerifyRequest, db: Session = Depends(get_db)):
             threshold=face_match_service.threshold,
             message="Liveness check failed. Possible spoofing attempt (photo/video replay).",
         )
-
-    user = db.query(User).filter(User.wallet_address == payload.wallet_address).first()
-    if not user:
-        # Deliberately NOT recorded: an unregistered wallet never reached
-        # the matcher, so it is not a biometric outcome and would distort
-        # the recognition rate.
-        raise HTTPException(status_code=404, detail="No registered user found for this wallet address.")
 
     encrypted_template = ipfs_service.get(ipfs_service.cid_from_uri(user.template_uri))
     stored_descriptor = encryption_service.decrypt_template(encrypted_template)

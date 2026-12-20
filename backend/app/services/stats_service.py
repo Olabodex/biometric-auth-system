@@ -39,6 +39,8 @@ from typing import Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.demo import profiles
+from app.models.db_models import User
 from app.models.db_models import AuthAttempt
 
 # Stable slugs. Free-text reasons embed float distances, so grouping by
@@ -105,7 +107,8 @@ def compute_stats(db: Session, wallet_address: Optional[str] = None) -> dict:
     system-wide figure. Aggregation runs in SQL rather than by loading rows
     into Python, so this stays cheap as the attempt log grows.
     """
-    q = db.query(AuthAttempt)
+    wallets = profiles(db).with_entities(User.wallet_address)
+    q = db.query(AuthAttempt).filter(AuthAttempt.wallet_address.in_(wallets))
     if wallet_address:
         q = q.filter(AuthAttempt.wallet_address == wallet_address)
 

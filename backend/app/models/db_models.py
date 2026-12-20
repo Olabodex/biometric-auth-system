@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Float, Integer, LargeBinary, String
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, LargeBinary, String, UniqueConstraint
 
 from app.database import Base
 
@@ -20,11 +20,14 @@ class User(Base):
     actually stored on-chain (see BiometricAuth.sol registerUser()).
     """
 
-    __tablename__ = "users"
+    # Unscoped legacy profiles stay in users and cannot be claimed by a visitor.
+    __tablename__ = "demo_users"
+    __table_args__ = (UniqueConstraint("demo_id", "email"),)
+    demo_id = Column(String(64), nullable=False, index=True)
 
     id = Column(String, primary_key=True, default=_uuid)
     full_name = Column(String, nullable=False)
-    email = Column(String, unique=True, nullable=False)
+    email = Column(String, nullable=False)
     wallet_address = Column(String, unique=True, nullable=False, index=True)
     template_uri = Column(String, nullable=True)  # mock-ipfs://<cid> pointer
     template_hash = Column(String, nullable=True)  # cached copy of on-chain hash (hex)

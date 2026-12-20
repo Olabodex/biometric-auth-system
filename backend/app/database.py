@@ -1,3 +1,7 @@
+import hashlib
+import re
+
+from fastapi import Header, HTTPException, Response
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
@@ -14,8 +18,13 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-def get_db():
-    db = SessionLocal()
+def get_db(response: Response, authorization: str = Header(default="")):
+    # A browser holds the random bearer secret. Only its digest is persisted.
+    if not re.fullmatch(r"Bearer [0-9a-f]{64}", authorization):
+        raise HTTPException(401, "Refresh this page to start a private demo.")
+    response.headers["Cache-Control"] = "private, no-store"
+    demo_id = hashlib.sha256(authorization[7:].encode()).hexdigest()
+    db = SessionLocal(info={"demo_id": demo_id})
     try:
         yield db
     finally:
