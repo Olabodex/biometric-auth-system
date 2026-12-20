@@ -1,0 +1,69 @@
+.intro {display:grid;grid-template-columns:1.35fr 1fr;align-items:center;gap:1rem;padding:clamp(1rem,4vw,3rem) 0 clamp(2rem,6vw,5rem)}
+.eyebrow {font:500 .73rem/1.6 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:#8faaff}
+.eyebrow i {display:inline-block;background:#46e3bc;border-radius:50%;width:.48rem;height:.48rem;margin-right:.45rem;box-shadow:0 0 12px #46e3bc88}
+.intro h1 {font-size:clamp(2rem,5vw,3.72rem);letter-spacing:-.055em;line-height:1.06;margin:1.35rem 0}
+.intro em {color:#8faaff;font-style:normal}
+.intro p,.flow-detail p,.welcome p {color:#b1bad1;line-height:1.7;max-width:46ch;font-size:1rem}
+.home-actions,.tools {display:flex;flex-wrap:wrap;gap:.8rem;align-items:center}
+.home-actions {margin:1.7rem 0 .85rem}
+.cta,.secondary {display:inline-flex;align-items:center;justify-content:center;gap:1.2rem;border-radius:10px;padding:.85rem 1.2rem;color:white;font-weight:600}
+.cta {background:#435bf5;box-shadow:0 5px 24px #354dff30}
+.secondary {border:1px solid #36405a}
+.cta:hover,.secondary:hover {filter:brightness(1.18);border-color:#879aff}
+.intro small,.fine {color:#a3afc6;font-size:.82rem;line-height:1.6}
+.face-map {width:100%;color:#809cff;max-width:410px;justify-self:center;background:radial-gradient(ellipse,#23399d40,transparent 70%)}
+.scan-line {animation:sweep 5s ease-in-out infinite alternate;filter:drop-shadow(0 0 6px #65f2d3)}
+@keyframes sweep {from{transform:translateY(-116px)}to{transform:translateY(116px)}}
+.flow {border-top:1px solid var(--color-border);padding-top:2.4rem}
+.flow h2 {margin:.45rem 0 1.3rem;font-size:clamp(1.55rem,3vw,2rem)}
+.steps {display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}
+.steps button {text-align:left;border:1px solid var(--color-border);border-radius:10px;background:var(--color-surface);padding:1rem;color:inherit;font-size:.94rem;font-weight:600}
+.steps span {font: .78rem var(--font-mono);color:#8faaff;margin-right:.8rem}
+.steps [aria-pressed=true] {border-color:#7387ff;background:#1a2448}
+.flow-detail {display:grid;grid-template-columns:1fr 2.4fr;gap:1rem;padding:1.6rem 0}
+.flow-detail p {max-width:unset;font-size:.93rem}
+.flow a,.text-link {color:#9caeff;font-weight:500}
+.text-link {background:none;border:0;padding:0;font-size:.88rem}
+.guide,.welcome {background:linear-gradient(110deg,#151f3b,#11151f);border:1px solid #293759;border-radius:14px;padding:var(--panel-pad)}
+.guide h2 {margin:.4rem 0;font-size:1.25rem}
+.guide summary {cursor:pointer}
+.timing {display:flex;justify-content:space-between;font: .84rem var(--font-mono);margin-top:1rem}
+.welcome {display:grid;justify-items:start;gap:1rem}
+@media(max-width:700px){
+ .intro,.flow-detail{grid-template-columns:1fr}
+ .intro {padding-top:.25rem}
+ .intro h1 {font-size:clamp(1.95rem,9vw,3.2rem)}
+ .intro p {font-size:.92rem}
+ .face-map {width:min(75vw,290px)}
+ .steps {grid-template-columns:repeat(2,1fr)}
+ .steps button {padding:.8rem;font-size:.84rem}
+ .home-actions a {padding:.75rem .9rem;gap:.4rem;font-size:.87rem}
+ .flow-detail {gap:.5rem}
+}
+
+.theme {background:none;border:0;color:inherit;font-size:1.2rem;width:44px}
+.expiry {display:flex;align-items:center;gap:.6rem}
+.expiry input {width:1.15rem;min-height:1.15rem;accent-color:#536efe}
+.chart {display:flex;gap:.5rem;height:6rem;align-items:flex-end;border-bottom:1px solid var(--color-border)}
+.chart span {width:min(8%,3rem);border-radius:.3rem .3rem 0 0}
+.attempt {padding:.85rem 0;border-bottom:1px solid var(--color-border)}
+.simulator {margin-top:2rem}
+.simulator label {display:block;margin:1rem 0}
+.simulator input {display:block;accent-color:#637bff}
+.simulator output {font-family:var(--font-mono)}
+:root[data-theme=light] {
+  color-scheme:light;
+  --color-bg:#f6f8ff;--color-surface:white;--color-surface-raised:#edf1fc;
+  --color-border:#d2d9ec;--color-text-primary:#101a35;--color-text-muted:#505f79;
+  --color-text-secondary:#374967;--color-accent:#304cd9;--color-accent-hover:#324bdd;
+  --color-success:#057052;--color-error:#ae243b;--color-warning:#915308;
+}
+[data-theme=light] :is(.guide,.welcome) {background:white;border-color:var(--color-border)}
+[data-theme=light] :is(.fine,.intro p,.flow-detail p,.welcome p,.intro small,.secondary) {color:#374967}
+[data-theme=light] :is(.text-link,.eyebrow,.intro em,.flow a,.steps span,.profile-button .login-action) {color:#304cd9 !important}
+[data-theme=light] .steps [aria-pressed=true] {background:#e7eeff}
+[data-theme=light] .face-map {background:radial-gradient(ellipse,#172854,#101a35 68%);border-radius:50%}
+@media(max-width: 26rem) {
+  .site-bar nav {order:3;flex-basis:100% !important}
+  .site-bar nav a {flex:1}
+}

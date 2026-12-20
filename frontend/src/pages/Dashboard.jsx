@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Card from "../components/Card";
 import Button from "../components/Button";
 import FaceCapture from "../components/FaceCapture";
 import RecognitionStats from "../components/RecognitionStats";
 import { api } from "../api/client";
-import { getActiveSession, setActiveSession } from "../utils/wallet";
+import { session, getActiveSession, setActiveSession } from "../utils/wallet";
+
+const recipientDemo = { full_name: "Demo recipient", wallet_address: "0x000000000000000000000000000000000000dEaD" };
 
 export default function Dashboard({ onLogout }) {
   const navigate = useNavigate();
@@ -13,11 +15,23 @@ export default function Dashboard({ onLogout }) {
 
   const [balance, setBalance] = useState(null);
   const [users, setUsers] = useState([]);
+  const [recent, setRecent] = useState([]);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [notFound, setNotFound] = useState(false);
 
-  const [depositAmount, setDepositAmount] = useState("");
+  const [depositAmount, setDepositAmount] = useState("10");
+  const [passkey, setPasskey] = useState(false);
+  const [addingKey, setAddingKey] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [timings, setTimings] = useState([]);
+  useEffect(() => {
+    const add = e => setTimings(t => [e.detail, ...t].slice(0, 6));
+    window.addEventListener("bio-timing", add);
+    return () => window.removeEventListener("bio-timing", add);
+  }, []);
   const [depositing, setDepositing] = useState(false);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -34,12 +48,16 @@ export default function Dashboard({ onLogout }) {
         api.getHistory(walletAddress),
         api.listUsers(),
       ]);
+      setPasskey(bal.passkey_enabled);
+      setLoadError("");
       setBalance(bal.balance);
       setHistory(hist);
-      setUsers(allUsers.filter((u) => u.wallet_address !== walletAddress));
+      api.recent(walletAddress).then(rows => setRecent(Array.isArray(rows) ? rows : [])).catch(() => setRecent([]));
+      setUsers([recipientDemo, ...allUsers.filter((u) => u.wallet_address !== walletAddress)]);
       setNotFound(false);
     } catch (err) {
       if (err.message.includes("not registered")) setNotFound(true);
+      else setLoadError(err.message);
     } finally {
       setLoading(false);
     }
@@ -49,22 +67,24 @@ export default function Dashboard({ onLogout }) {
     refresh();
   }, [refresh]);
 
-  /**
-   * Ends the session only. Deliberately does NOT call clearWallet(): that
-   * would erase this browser's private key, which is unrecoverable and
-   * unrelated to being logged in. Logging back in needs a face, not a key.
-   */
-  function handleLogout() {
-    setActiveSession(null);
-    onLogout?.();
-    navigate("/");
+  async function handleLogout() {
+    try { await api.logout(); }
+    finally {
+      setActiveSession(null);
+      onLogout?.();
+      navigate("/enroll");
+    }
   }
 
   if (!walletAddress) {
-    return <EmptyState message="No active session. Please enroll or log in from the home page first." />;
+    return <div className="welcome"><h1>Open your demo wallet</h1><p>Enroll or sign in with your face to view your balance.</p><Link className="cta" to="/enroll">Start demo →</Link></div>;
   }
   if (loading) return <EmptyState message="Loading your wallet..." />;
-  if (notFound) return <EmptyState message="This wallet isn't registered on-chain yet. Please enroll first." />;
+  if (loadError || notFound) return <div className="welcome">
+    <p>{loadError || "This profile is no longer available."}</p>
+    {loadError && <button className="text-link" onClick={refresh}>Retry</button>}
+    <Link className="cta" to="/enroll">Return to profiles</Link>
+  </div>;
 
   return (
     <div style={styles.container}>
@@ -79,13 +99,27 @@ export default function Dashboard({ onLogout }) {
         </button>
       </div>
 
+      <div className="guide">
+        <span className="eyebrow">Guided demo</span>
+        <h2>{history.some(t => t.success && t.direction === "sent") ? "Transfer complete · open your receipt below" :
+          balance > 0 ? "Send 1 BIO to the demo recipient" : "Add 10 BIO to try a transfer"}</h2>
+        <p className="fine">Only simulated credits move. The demo recipient cannot return them. Log out to try face login.</p>
+        {session()?.distance != null && <p className="fine">Last login · Euclidean distance {session().distance}</p>}
+      </div>
       <section style={styles.balanceSection}>
         <Card style={styles.balanceCard}>
           <span style={styles.balanceLabel}>Wallet balance</span>
           <span style={styles.balanceValue}>
-            {balance?.toFixed(2)} <span style={styles.unit}>BIO</span>
+            {hidden ? "••••" : balance?.toFixed(2)} <span style={styles.unit}>BIO</span>
           </span>
           <span className="mono" style={styles.address}>{walletAddress}</span>
+          <div className="tools">
+            <button className="text-link" onClick={() => setHidden(!hidden)}>{hidden ? "Show" : "Hide"} balance</button>
+            <button className="text-link" onClick={async () => {
+              try { await navigator.clipboard.writeText(walletAddress); setCopied(true); }
+              catch { window.prompt("Copy wallet address", walletAddress); }
+            }}>{copied ? "Copied" : "Copy address"}</button>
+          </div>
         </Card>
 
         <Card style={styles.depositCard}>
@@ -144,9 +178,36 @@ export default function Dashboard({ onLogout }) {
 
       <section>
         <h2 style={styles.sectionTitle}>Transaction history</h2>
+        {history.length > 0 && <div className="chart" aria-label="Last twelve transfer amounts, oldest first">
+          {history.slice(0, 12).reverse().map((tx,i) => <span key={i} title={tx.direction + " · " + tx.amount + " BIO"}
+            style={{height: Math.max(6, tx.amount / Math.max(...history.slice(0,12).map(t => t.amount),1) * 100) + "%",
+            background: tx.success ? tx.direction === "sent" ? "var(--color-accent-hover)" : "var(--color-success)" : "var(--color-error)"}} />)}
+        </div>}
+        {history.length > 0 && <p className="fine">Latest amounts · Blue sent · Green received · Red blocked</p>}
         <TransactionHistory history={history} walletAddress={walletAddress} />
       </section>
 
+      <details className="guide"><summary>Authentication history</summary>
+        {!recent.length && <p className="fine">Log in or attempt a transfer to see the results here.</p>}
+        {recent.map((row, i) => <div className="attempt" key={i}>
+          <strong>{row.type} · {row.success ? "Passed" : row.category?.replaceAll("_"," ") || "Blocked"}</strong>
+          <div className="fine">{new Date(row.time).toLocaleString()}
+            {row.distance != null && " · Distance " + row.distance.toFixed(4) + " / threshold " + row.threshold}</div>
+        </div>)}
+      </details>
+      <details className="guide"><summary>Passkey protection · {passkey ? "Enabled" : "Optional"}</summary>
+        <p className="fine">Transfers of 100 BIO or more require a passkey and a face match. A passkey stays with your device or password manager. Removing a demo profile removes its server registration.</p>
+        {!passkey && <button className="text-link" disabled={addingKey} onClick={async () => {
+          setAddingKey(true);
+          try { await api.addPasskey(walletAddress); setPasskey(true); }
+          catch (err) { alert(err.message); }
+          finally { setAddingKey(false); }
+        }}>{addingKey ? "Waiting for device…" : "Add passkey"}</button>}
+      </details>
+      <details className="guide"><summary>API response times</summary>
+        <p className="fine">Latest requests in this tab, including network and confirmation time.</p>
+        {timings.map((t,i) => <p className="timing" key={i}>{t.route} <b>{t.ms} ms</b></p>)}
+      </details>
       {txModalOpen && (
         <TransactionModal
           users={users}
@@ -165,7 +226,26 @@ export default function Dashboard({ onLogout }) {
 
 function TransactionModal({ users, walletAddress, onClose, onComplete }) {
   const [recipient, setRecipient] = useState(users[0]?.wallet_address ?? "");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState("1");
+  const [assertion, setAssertion] = useState(null);
+  const [intent, setIntent] = useState("");
+  const [distance, setDistance] = useState(null);
+  async function prepare() {
+    setStage("preparing");
+    try {
+      const res = await api.prepare({from_wallet: walletAddress, to_wallet: recipient, amount: Number(amount)});
+      if (res.options) {
+        const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(res.options);
+        const credential = await navigator.credentials.get({ publicKey });
+        setAssertion(credential.toJSON());
+      }
+      setIntent(res.intent);
+      setStage("capture");
+    } catch (err) {
+      setResultMsg(err.message);
+      setStage("result");
+    }
+  }
   const [stage, setStage] = useState("form");
   const [resultMsg, setResultMsg] = useState(null);
   const [resultOk, setResultOk] = useState(null);
@@ -176,12 +256,14 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
     setStage("submitting");
     try {
       const response = await api.authorizeTransaction({
+        intent, assertion,
         from_wallet: walletAddress,
         to_wallet: recipient,
         amount: parseFloat(amount),
         face_descriptor: descriptor,
         liveness_passed: livenessPassed,
       });
+      setDistance(response.face_match_distance);
       setResultOk(response.success);
       setResultMsg(response.message);
       setTxHash(response.tx_hash ?? null);
@@ -221,19 +303,23 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
                 onChange={(e) => setAmount(e.target.value)}
               />
             </label>
+            <p className="fine">100 BIO or more requires a passkey. You can add one on the dashboard.</p>
             <div className="confirm-actions" style={styles.modalActions}>
               <Button variant="secondary" onClick={onClose}>Cancel</Button>
-              <Button disabled={!amount || !recipient} onClick={() => setStage("capture")}>
+              <Button disabled={!(Number(amount) > 0) || !recipient} onClick={prepare}>
                 Continue to biometric verification
               </Button>
             </div>
           </>
         )}
 
+        {stage === "preparing" && <p>Preparing a single-use transfer…</p>}
         {stage === "capture" && (
           <>
             <h3 style={{ marginBottom: "1rem" }}>Verify it's you</h3>
+            <p className="fine">Blink to approve {amount} BIO to {users.find(u => u.wallet_address === recipient)?.full_name}</p>
             <FaceCapture mode="verify" onCapture={handleCapture} />
+            <button className="text-link" onClick={onClose}>Cancel transfer</button>
           </>
         )}
 
@@ -255,6 +341,7 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
             <p style={{ color: "var(--color-text-secondary)", fontSize: "0.88rem", margin: "1rem 0 1.5rem" }}>
               {resultMsg}
             </p>
+            {distance != null && <p className="fine">Face match distance · {distance}</p>}
             {txHash && (
               <div style={styles.receiptBox}>
                 <span style={styles.receiptLabel}>Transaction hash</span>
@@ -333,6 +420,8 @@ function TransactionHistory({ history, walletAddress }) {
                 {isSent ? "-" : "+"}{tx.amount.toFixed(2)} BIO
               </span>
               <span style={styles.historyDate}>{new Date(tx.created_at).toLocaleString()}</span>
+              {tx.tx_hash && <a className="fine" download="biochain-receipt.json"
+                href={"data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(tx, null, 2))}>Download receipt</a>}
               {tx.explorer_url && (
                 <a
                   href={tx.explorer_url}

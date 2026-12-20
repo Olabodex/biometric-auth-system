@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.demo import profiles, require_profile
+from app.passkeys import Passkey
+from app.grants import Grant
 from app.database import get_db
-from app.models.db_models import AuthAttempt, TransactionLog, User
+from app.models.db_models import AuthAttempt, TransactionLog, User, Expiry, BlobObject
 from app.models.schemas import DeleteProfileRequest, DeleteProfileResponse, UserProfile
 from app.services.blockchain_service import blockchain_service
 from app.services.encryption_service import encryption_service
@@ -15,6 +18,12 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 
 @router.get("", response_model=list[UserProfile])
 def list_users(db: Session = Depends(get_db)):
+    # Sweep opted-in profiles in bounded batches on access.
+    expired = db.query(User).join(Expiry, Expiry.wallet == User.wallet_address).filter(
+        Expiry.expires <= datetime.now(timezone.utc)
+    ).limit(20).all()
+    for user in expired:
+        erase_profile(db, user)
     return profiles(db).all()
 
 
@@ -104,6 +113,33 @@ def delete_user(
             ),
         )
 
+    deleted_logs, deleted_attempts, template_deleted = erase_profile(db, user)
+    try:
+        still_onchain = blockchain_service.is_registered(wallet_address)
+    except Exception:
+        # Chain unreachable — the on-chain record is unaffected by this
+        # endpoint regardless, so report the true state conservatively.
+        still_onchain = True
+
+    return DeleteProfileResponse(
+        success=True,
+        message=(
+            "Profile, biometric template, and local history deleted. "
+            "Note that the wallet remains registered on-chain and cannot be "
+            "re-enrolled; a new registration will need a new wallet address."
+        ),
+        wallet_address=wallet_address,
+        face_match_distance=round(distance, 4),
+        deleted_transaction_logs=deleted_logs,
+        deleted_auth_attempts=deleted_attempts,
+        template_deleted=template_deleted,
+        still_registered_onchain=still_onchain,
+    )
+
+
+def erase_profile(db, user):
+    wallet_address = user.wallet_address
+    cid = ipfs_service.cid_from_uri(user.template_uri)
     # --- Verified: remove off-chain data ---------------------------------
     # Ordered so nothing is left dangling: dependent rows, then the template,
     # then the profile itself, in one transaction.
@@ -131,34 +167,14 @@ def delete_user(
     )
     template_deleted = False
     if others == 0:
-        try:
+        if db.bind.dialect.name == "sqlite":
             template_deleted = ipfs_service.delete(cid)
-        except Exception:
-            # A leftover file is untidy but must not abort the deletion the
-            # user authorised; the DB rows are what make the profile exist.
-            template_deleted = False
+        else:
+            template_deleted = bool(db.query(BlobObject).filter_by(cid=cid).delete())
 
+    db.query(Expiry).filter_by(wallet=wallet_address).delete()
+    db.query(Passkey).filter_by(wallet=wallet_address).delete()
+    db.query(Grant).filter_by(wallet=wallet_address).delete()
     db.delete(user)
     db.commit()
-
-    try:
-        still_onchain = blockchain_service.is_registered(wallet_address)
-    except Exception:
-        # Chain unreachable — the on-chain record is unaffected by this
-        # endpoint regardless, so report the true state conservatively.
-        still_onchain = True
-
-    return DeleteProfileResponse(
-        success=True,
-        message=(
-            "Profile, biometric template, and local history deleted. "
-            "Note that the wallet remains registered on-chain and cannot be "
-            "re-enrolled; a new registration will need a new wallet address."
-        ),
-        wallet_address=wallet_address,
-        face_match_distance=round(distance, 4),
-        deleted_transaction_logs=deleted_logs,
-        deleted_auth_attempts=deleted_attempts,
-        template_deleted=template_deleted,
-        still_registered_onchain=still_onchain,
-    )
+    return deleted_logs, deleted_attempts, template_deleted

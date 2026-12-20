@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 function ScanLogo() {
@@ -14,9 +15,14 @@ function ScanLogo() {
 
 export default function Layout({ children, walletAddress }) {
   const location = useLocation();
+  const [light, setLight] = useState(() => localStorage.getItem("bio-theme") === "light");
+  useEffect(() => {
+    document.documentElement.dataset.theme = light ? "light" : "dark";
+    localStorage.setItem("bio-theme", light ? "light" : "dark");
+  }, [light]);
 
   const navItems = [
-    { path: "/", label: "Enroll" },
+    { path: "/enroll", label: "Demo" },
     { path: "/dashboard", label: "Dashboard" },
   ];
 
@@ -41,6 +47,7 @@ export default function Layout({ children, walletAddress }) {
                 {item.label}
               </Link>
             ))}
+            <button className="theme" aria-label={light ? "Use dark mode" : "Use light mode"} onClick={() => setLight(!light)}>{light ? "☾" : "☀"}</button>
           </nav>
           {walletAddress && (
             <div className="wallet-badge" style={styles.walletBadge}>
@@ -71,7 +78,7 @@ const styles = {
   },
   header: {
     borderBottom: "1px solid var(--color-border)",
-    background: "rgba(11, 14, 20, 0.85)",
+    background: "var(--color-bg)",
     backdropFilter: "blur(8px)",
     position: "sticky",
     top: 0,

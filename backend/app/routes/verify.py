@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.grants import issue
 from app.database import get_db
 from app.demo import require_profile
 from app.models.schemas import VerifyRequest, VerifyResponse
@@ -60,6 +61,7 @@ def verify_user(payload: VerifyRequest, db: Session = Depends(get_db)):
     )
 
     return VerifyResponse(
+        session_token=issue(db, user.wallet_address) if matched else None,
         matched=matched,
         distance=round(distance, 4),
         threshold=face_match_service.threshold,

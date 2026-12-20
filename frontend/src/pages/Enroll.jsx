@@ -5,8 +5,7 @@ import Button from "../components/Button";
 import FaceCapture from "../components/FaceCapture";
 import { api } from "../api/client";
 import {
-  getOrCreateWallet,
-  clearWallet,
+  newAddress,
   setActiveSession,
   getActiveSession,
 } from "../utils/wallet";
@@ -26,6 +25,7 @@ const MODES = {
 export default function Enroll({ onEnrolled }) {
   const navigate = useNavigate();
   const [mode, setMode] = useState(MODES.SELECT);
+  const [temporary, setTemporary] = useState(false);
   const [users, setUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState(null);
@@ -120,11 +120,7 @@ export default function Enroll({ onEnrolled }) {
         setMode(MODES.LOGIN_CAPTURE);
         return;
       }
-      // Logged in: this browser's "active session" becomes this user's
-      // address. We do NOT touch the device's own generated wallet/private
-      // key — logging in never needs it, since nothing is signed
-      // client-side.
-      setActiveSession(selectedUser.wallet_address);
+      setActiveSession(selectedUser.wallet_address, response.session_token, response.distance);
       onEnrolled?.(selectedUser.wallet_address);
       navigate("/dashboard");
     } catch (err) {
@@ -147,24 +143,19 @@ export default function Enroll({ onEnrolled }) {
     setMode(MODES.SUBMITTING);
     setError(null);
     try {
-      // A fresh registration always gets a brand-new keypair, even if this
-      // browser previously owned a different one (e.g. after "switch
-      // user"). This guarantees each registered identity has its own real
-      // address rather than colliding with whatever this device generated
-      // before.
-      clearWallet();
-      const wallet = getOrCreateWallet();
+      const address = newAddress();
       const response = await api.register({
+        temporary,
         full_name: form.fullName,
         email: form.email,
-        wallet_address: wallet.address,
+        wallet_address: address,
         face_descriptor: descriptor,
         liveness_passed: livenessPassed,
       });
       setResult(response);
       setMode(MODES.DONE);
-      setActiveSession(wallet.address);
-      onEnrolled?.(wallet.address);
+      setActiveSession(address, response.session_token);
+      onEnrolled?.(address);
       loadUsers();
     } catch (err) {
       setError(err.message);
@@ -245,12 +236,16 @@ export default function Enroll({ onEnrolled }) {
         {mode === MODES.REGISTER_FORM && (
           <form onSubmit={handleRegisterFormSubmit} style={styles.form}>
             <h3 style={{ marginBottom: "0.25rem" }}>Register a new identity</h3>
+            <button type="button" className="text-link" onClick={() => {
+              const id = crypto.randomUUID().slice(0, 6);
+              setForm({ fullName: "Guest " + id, email: "guest-" + id + "@example.com" });
+            }}>Use sample details</button>
             <Field label="Full name">
               <input
                 style={styles.input}
                 value={form.fullName}
                 onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                placeholder="Bode Al-Ameen"
+                placeholder="Alex Morgan"
                 autoFocus
               />
             </Field>
@@ -264,6 +259,8 @@ export default function Enroll({ onEnrolled }) {
               />
             </Field>
             {error && <p style={styles.error}>{error}</p>}
+            <label className="fine expiry"><input type="checkbox" checked={temporary} onChange={e => setTemporary(e.target.checked)} />Expire this profile after 24 hours</label>
+            <p className="fine">Camera frames stay on this device. A facial descriptor goes to the server for encrypted storage. Delete your profile here before clearing browser data. The public Sepolia record remains.</p>
             <Button type="submit" fullWidth>
               Continue to face enrollment
             </Button>
@@ -373,7 +370,7 @@ export default function Enroll({ onEnrolled }) {
         {mode === MODES.SUBMITTING && (
           <div style={styles.centered}>
             <Spinner />
-            <p style={styles.statusText}>Verifying and syncing with the blockchain...</p>
+            <p style={styles.statusText}>Checking the capture. On-chain confirmation can take a moment.</p>
           </div>
         )}
 
@@ -387,7 +384,7 @@ export default function Enroll({ onEnrolled }) {
               <ResultRow label="Tx hash" value={result.tx_hash} />
             </div>
             <Button onClick={() => navigate("/dashboard")} fullWidth>
-              Go to dashboard
+              Next: add test funds
             </Button>
             <button style={{ ...styles.backLink, marginTop: "0.9rem" }} onClick={backToSelect}>
               Back to user list

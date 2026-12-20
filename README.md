@@ -1,5 +1,11 @@
 # BioChain — Biometric-Enabled Blockchain Authentication System
 
+[Launch BioChain](https://biometric-auth-system.vercel.app/) · [Engineering notes and test results](docs/DEMO.md) · [API reference](https://biometric-auth-system-1.onrender.com/docs)
+
+![BioChain landing page](docs/biochain-demo.png)
+
+Try the guided transfer with one profile and simulated BIO. The live backend uses browser-scoped profiles, encrypted PostgreSQL storage, short-lived sessions and single-use transfer intents. The server requires an additional passkey assertion for transfers of 100 BIO or more. The camera-free simulator illustrates the default face matching threshold.
+
 Final year project prototype: a web-based system that binds **facial biometric
 verification** to **cryptocurrency transaction authorization** on the
 **Ethereum Sepolia testnet**, addressing the wallet-security gap identified
@@ -18,25 +24,15 @@ biometric-auth-system/
                     dashboard, transaction flow
 ```
 
-### How a transaction is authorized (Chapter 3.3.3 data flow)
+### How a transaction is authorized
 
-1. User initiates a transfer from the dashboard.
-2. Frontend captures a live face sample via webcam, with **liveness
-   detection** (blink-based, using Eye Aspect Ratio) to reject photo/replay
-   spoofing.
-3. Backend compares the captured 128-d face embedding against the user's
-   **enrolled** embedding (fetched from encrypted off-chain storage).
-4. Only if it matches does the backend submit the same biometric-template
-   hash that was registered at enrolment to the smart contract's
-   `authorizeTransaction()`. The contract **independently re-checks** that
-   hash against the one stored at registration before moving any funds —
-   this is the on-chain "cryptographic binding" between biometric identity
-   and transaction authorization.
-5. Transaction is recorded on-chain (success or rejection), and mirrored
-   in an off-chain log for the dashboard.
+1. The server issues a three-minute intent for a specific sender, recipient, amount and wallet session.
+2. The browser requests a blink sequence and extracts a descriptor. For larger transfers, the server also verifies a WebAuthn assertion bound to the intent.
+3. The backend consumes the intent and compares the descriptor with the decrypted enrollment template.
+4. After a match the verifier submits the encrypted enrollment template’s hash. The smart contract checks the verifier, stored hash and balance before moving simulated credits.
+5. The dashboard shows the result and links to the public receipt when available.
 
-Raw biometric data never touches the blockchain or leaves the backend in
-plaintext — only an encrypted-template hash is anchored on-chain.
+The browser reports liveness. A modified client can fabricate that signal. The chain relies on the backend for face matching. See the [threat model](docs/DEMO.md#design-and-trust-boundaries) before evaluating this prototype.
 
 ## Prerequisites
 
@@ -138,7 +134,4 @@ simplifications, each documented in code comments at the relevant module:
 - **Single verifier key**: one backend wallet both deploys the contract
   and signs all `registerUser`/`authorizeTransaction` calls, modeling the
   "Application Layer (Backend)" from Chapter 3.3.1.
-- **Browser-managed wallet**: instead of requiring MetaMask, the frontend
-  generates and persists a real Ethereum keypair client-side (via
-  ethers.js) so the demo isn't gated on wallet extension setup. The
-  private key never leaves the browser or reaches the backend.
+- **Demo wallet identifier** uses a fresh random 20-byte address. The browser does not need a wallet private key. Never send real assets to a demo address.

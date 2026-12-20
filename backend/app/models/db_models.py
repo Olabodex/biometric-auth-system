@@ -94,6 +94,13 @@ class AuthAttempt(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
+class Expiry(Base):
+    """Only profiles explicitly enrolled as temporary receive an expiry."""
+    __tablename__ = "demo_expiry"
+    wallet = Column(String(42), primary_key=True)
+    expires = Column(DateTime, index=True, nullable=False)
+
+
 class BlobObject(Base):
     """DB-backed replacement for local-disk mock-IPFS storage.
 

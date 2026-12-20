@@ -5,6 +5,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class RegisterRequest(BaseModel):
+    temporary: bool = False
     full_name: str = Field(..., min_length=2, max_length=100)
     email: EmailStr
     wallet_address: str = Field(..., pattern=r"^0x[a-fA-F0-9]{40}$")
@@ -17,6 +18,7 @@ class RegisterRequest(BaseModel):
 
 
 class RegisterResponse(BaseModel):
+    session_token: str
     user_id: str
     wallet_address: str
     template_uri: str
@@ -32,16 +34,22 @@ class VerifyRequest(BaseModel):
 
 
 class VerifyResponse(BaseModel):
+    session_token: Optional[str] = None
     matched: bool
     distance: float
     threshold: float
     message: str
 
 
-class TransactionRequest(BaseModel):
+class TransferIntent(BaseModel):
     from_wallet: str = Field(..., pattern=r"^0x[a-fA-F0-9]{40}$")
     to_wallet: str = Field(..., pattern=r"^0x[a-fA-F0-9]{40}$")
-    amount: float = Field(..., gt=0)
+    amount: float = Field(..., ge=0.01, le=1000000, allow_inf_nan=False)
+
+
+class TransactionRequest(TransferIntent):
+    assertion: Optional[dict] = None
+    intent: str = Field(default="", max_length=128)
     face_descriptor: list[float]
     liveness_passed: bool
 
@@ -59,10 +67,11 @@ class TransactionResponse(BaseModel):
 
 class DepositRequest(BaseModel):
     wallet_address: str = Field(..., pattern=r"^0x[a-fA-F0-9]{40}$")
-    amount: float = Field(..., gt=0)
+    amount: float = Field(..., ge=0.01, le=1000000, allow_inf_nan=False)
 
 
 class BalanceResponse(BaseModel):
+    passkey_enabled: bool = False
     wallet_address: str
     balance: float
 

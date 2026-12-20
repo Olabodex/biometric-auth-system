@@ -18,13 +18,13 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
-def get_db(response: Response, authorization: str = Header(default="")):
+def get_db(response: Response, authorization: str = Header(default=""), x_session: str = Header(default="", max_length=128)):
     # A browser holds the random bearer secret. Only its digest is persisted.
     if not re.fullmatch(r"Bearer [0-9a-f]{64}", authorization):
         raise HTTPException(401, "Refresh this page to start a private demo.")
     response.headers["Cache-Control"] = "private, no-store"
     demo_id = hashlib.sha256(authorization[7:].encode()).hexdigest()
-    db = SessionLocal(info={"demo_id": demo_id})
+    db = SessionLocal(info={"demo_id": demo_id, "session": x_session})
     try:
         yield db
     finally:

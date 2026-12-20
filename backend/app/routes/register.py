@@ -1,12 +1,14 @@
 import hashlib
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.demo import profiles
 from app.config import settings
+from app.grants import issue
 from app.database import get_db
-from app.models.db_models import User
+from app.models.db_models import Expiry, User
 from app.models.schemas import RegisterRequest, RegisterResponse
 from app.services.blockchain_service import blockchain_service
 from app.services.encryption_service import encryption_service
@@ -113,7 +115,8 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
             template_uri=template_uri,
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Blockchain registration failed: {exc}")
+        ipfs_service.delete(cid)
+        raise HTTPException(502, "Blockchain registration failed. Please retry shortly.") from exc
 
     # --- Step 5: persist off-chain profile metadata ---------------------
     user = User(
@@ -126,10 +129,13 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
         is_registered_onchain=True,
     )
     db.add(user)
+    if payload.temporary:
+        db.add(Expiry(wallet=user.wallet_address, expires=datetime.now(timezone.utc) + timedelta(hours=24)))
     db.commit()
     db.refresh(user)
 
     return RegisterResponse(
+        session_token=issue(db, user.wallet_address),
         user_id=user.id,
         wallet_address=user.wallet_address,
         template_uri=template_uri,

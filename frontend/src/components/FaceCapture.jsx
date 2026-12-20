@@ -31,15 +31,11 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const rafRef = useRef(null);
-  const blinkBaselineRef = useRef(null);
-  const blinkDetectedRef = useRef(false);
-
   const [status, setStatus] = useState("loading_models");
   const [faceBox, setFaceBox] = useState(null);
 
   const [retryToken, setRetryToken] = useState(0);
-  const [showManualFallback, setShowManualFallback] = useState(false);
-  const lastDetectionRef = useRef(null);
+  const [prompt, setPrompt] = useState("");
 
   const stopCamera = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -51,142 +47,92 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
 
   useEffect(() => {
     let cancelled = false;
-    let fallbackTimer = null;
+    let baseline = 0;
+    let closed = false;
+    let remaining = 1 + (crypto.getRandomValues(new Uint8Array(1))[0] % 2);
+    const reset = remaining;
+    let reference = null;
+
+    function fail() {
+      if (cancelled) return;
+      stopCamera();
+      setStatus("camera_error");
+    }
+
+    async function tick() {
+      if (cancelled) return;
+      const video = videoRef.current;
+      if (video?.readyState >= 2) {
+        const detection = await detectSingleFace(video);
+        if (cancelled) return;
+        if (detection.status !== "ok") {
+          baseline = 0;
+          closed = false;
+          remaining = reset;
+          reference = null;
+          setStatus(detection.status);
+          setFaceBox(null);
+        } else {
+          const { detection: det, landmarks, descriptor } = detection.result;
+          setFaceBox(det.box);
+          const ear = getAverageEAR(landmarks);
+          if (reference && Math.hypot(...descriptor.map((v, i) => v - reference[i])) > 0.55) {
+            baseline = 0;
+            closed = false;
+            remaining = reset;
+            reference = null;
+          }
+          if (!baseline && ear >= EAR_BLINK_THRESHOLD) {
+            baseline = ear;
+            reference = descriptor;
+          } else if (baseline && ear < Math.min(EAR_BLINK_THRESHOLD, baseline * 0.78)) {
+            closed = true;
+          } else if (closed && ear >= baseline * 0.88) {
+            closed = false;
+            remaining--;
+          }
+          setStatus("awaiting_blink");
+          setPrompt(!baseline ? "Look straight ahead with eyes open" : closed ? "Open your eyes" :
+            remaining === 2 ? "Blink twice, slowly" : "Blink once, slowly");
+          if (!remaining) {
+            setStatus("captured");
+            stopCamera();
+            onCapture({ descriptor: descriptorToArray(descriptor), livenessPassed: true });
+            return;
+          }
+        }
+      }
+      rafRef.current = requestAnimationFrame(() => tick().catch(fail));
+    }
 
     async function setup() {
       setStatus("loading_models");
-      setShowManualFallback(false);
-      blinkDetectedRef.current = false;
-      blinkBaselineRef.current = null;
-
+      setFaceBox(null);
       await loadFaceModels();
       if (cancelled) return;
-
       setStatus("starting_camera");
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: 480, height: 360, facingMode: "user" },
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
-        setStatus("positioning");
-        runDetectionLoop();
-
-        // If a face has been steadily detected for a while but no blink
-        // has registered (webcam lag, glasses glare, etc.), offer a manual
-        // "capture now" fallback instead of trapping the user forever.
-        fallbackTimer = setTimeout(() => {
-          if (!cancelled && !blinkDetectedRef.current && lastDetectionRef.current) {
-            setShowManualFallback(true);
-          }
-        }, 8000);
-      } catch (err) {
-        console.error("Camera error:", err);
-        setStatus("camera_error");
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 480, height: 360, facingMode: "user" },
+      });
+      if (cancelled) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
       }
+      streamRef.current = stream;
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play();
+      if (cancelled) return;
+      setStatus("positioning");
+      await tick();
     }
 
-    if (autoStart) setup();
-
+    if (autoStart) setup().catch(fail);
     return () => {
       cancelled = true;
-      if (fallbackTimer) clearTimeout(fallbackTimer);
       stopCamera();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart, retryToken]);
-
-  function handleManualCapture() {
-    const detection = lastDetectionRef.current;
-    if (!detection) return;
-    blinkDetectedRef.current = true;
-    setShowManualFallback(false);
-    setStatus("capturing");
-    setTimeout(() => {
-      setStatus("captured");
-      stopCamera();
-      onCapture({
-        descriptor: descriptorToArray(detection.descriptor),
-        livenessPassed: true,
-      });
-    }, 400);
-  }
-
-  function runDetectionLoop() {
-    let frameCount = 0;
-
-    async function tick() {
-      if (!videoRef.current || videoRef.current.readyState !== 4) {
-        rafRef.current = requestAnimationFrame(tick);
-        return;
-      }
-
-      // Throttle: run heavy detection every ~150ms (every ~4 frames at 30fps)
-      // instead of every frame, to keep the UI smooth.
-      frameCount += 1;
-      if (frameCount % 4 !== 0) {
-        rafRef.current = requestAnimationFrame(tick);
-        return;
-      }
-
-      const detection = await detectSingleFace(videoRef.current);
-
-      if (detection.status === "no_face") {
-        setStatus("no_face");
-        setFaceBox(null);
-        blinkBaselineRef.current = null;
-        lastDetectionRef.current = null;
-      } else if (detection.status === "multiple_faces") {
-        setStatus("multiple_faces");
-        setFaceBox(null);
-        lastDetectionRef.current = null;
-      } else {
-        const { detection: det, landmarks, descriptor } = detection.result;
-        setFaceBox(det.box);
-        lastDetectionRef.current = { descriptor };
-
-        const ear = getAverageEAR(landmarks);
-
-        if (blinkBaselineRef.current === null) {
-          blinkBaselineRef.current = ear;
-          setStatus("awaiting_blink");
-        }
-
-        // A blink is a transient dip below threshold followed by recovery.
-        // We just need to see the EAR cross below the threshold once while
-        // a face is consistently detected, which is enough signal that
-        // this is a live, blinking subject rather than a static photo.
-        if (ear < EAR_BLINK_THRESHOLD && !blinkDetectedRef.current) {
-          blinkDetectedRef.current = true;
-          setShowManualFallback(false);
-          setStatus("capturing");
-
-          // Give the loop a beat to render the "capturing" state, then
-          // finalize the capture using this frame's descriptor.
-          setTimeout(() => {
-            setStatus("captured");
-            stopCamera();
-            onCapture({
-              descriptor: descriptorToArray(descriptor),
-              livenessPassed: true,
-            });
-          }, 400);
-          return; // stop the loop; capture complete
-        }
-      }
-
-      rafRef.current = requestAnimationFrame(tick);
-    }
-
-    rafRef.current = requestAnimationFrame(tick);
-  }
+    // Keep a capture running through parent rerenders.
+  }, [autoStart, retryToken, stopCamera]);
 
   const isLocked = status === "capturing" || status === "captured";
   const hasFace = faceBox !== null;
@@ -215,7 +161,7 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
               : "var(--color-text-muted)",
           }}
         />
-        <span style={styles.statusText}>{STATUS_MESSAGES[status]}</span>
+        <span style={styles.statusText}>{status === "awaiting_blink" ? prompt : STATUS_MESSAGES[status]}</span>
       </div>
 
       {status === "camera_error" && (
@@ -224,16 +170,11 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
         </button>
       )}
 
-      {showManualFallback && !isLocked && (
-        <button style={styles.retryButton} onClick={handleManualCapture}>
-          Having trouble blinking? Tap to capture now
-        </button>
-      )}
+      {hasFace && <p className="fine">One face detected · 68 landmarks · 128 values</p>}
 
       {mode === "enroll" && (
         <p style={styles.hint}>
-          We never store your raw face image or biometric vector — it is encrypted
-          immediately after capture, and only a cryptographic hash is anchored on-chain.
+          The camera stays local. Your encrypted template is stored off-chain.
         </p>
       )}
     </div>
