@@ -78,7 +78,7 @@ export default function RecognitionStats({ walletAddress }) {
 
   return (
     <Card style={{ padding: 0, overflow: "hidden" }}>
-      <div style={styles.header}>
+      <div className="stats-heading" style={styles.header}>
         <div>
           <h3 style={styles.title}>Biometric recognition rate</h3>
           <p style={styles.subtitle}>
@@ -163,7 +163,7 @@ export default function RecognitionStats({ walletAddress }) {
       {active.failure_breakdown.length > 0 && (
         <div style={styles.breakdownSection}>
           <h4 style={styles.breakdownTitle}>Why attempts were rejected</h4>
-          <table style={styles.table}>
+          <table className="rejection-table" style={styles.table}>
             <thead>
               <tr>
                 <th style={{ ...styles.th, textAlign: "left" }}>Reason</th>
@@ -192,8 +192,8 @@ export default function RecognitionStats({ walletAddress }) {
                       {row.is_biometric ? "Biometric" : "Other"}
                     </span>
                   </td>
-                  <td style={{ ...styles.td, ...styles.num }}>{row.count}</td>
-                  <td style={{ ...styles.td, ...styles.num }}>{row.percentage_of_total}%</td>
+                  <td style={{ ...styles.td, ...styles.num }}><span className="mobile-label">Count </span>{row.count}</td>
+                  <td style={{ ...styles.td, ...styles.num }}>{row.percentage_of_total}%<span className="mobile-label"> of all</span></td>
                 </tr>
               ))}
             </tbody>
@@ -239,7 +239,7 @@ const styles = {
     justifyContent: "space-between",
     alignItems: "flex-start",
     gap: "1rem",
-    padding: "1.5rem 1.75rem 1.25rem",
+    padding: "1.5rem var(--panel-pad) 1.25rem",
     borderBottom: "1px solid var(--color-border)",
   },
   title: { fontSize: "1.05rem", marginBottom: "0.3rem" },
@@ -263,7 +263,7 @@ const styles = {
     fontFamily: "inherit",
   },
 
-  heroSection: { padding: "1.5rem 1.75rem" },
+  heroSection: { padding: "1.5rem var(--panel-pad)" },
   heroRow: { display: "flex", alignItems: "baseline", gap: "1.1rem", flexWrap: "wrap" },
   // Proportional figures (no tabular-nums) — this is a large standalone number.
   heroValue: { fontSize: "3.4rem", fontWeight: 700, lineHeight: 1 },
@@ -308,7 +308,7 @@ const styles = {
 
   kpiGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8rem), 1fr))",
     gap: "1px",
     background: "var(--color-border)",
     borderTop: "1px solid var(--color-border)",
@@ -329,12 +329,12 @@ const styles = {
     fontSize: "0.76rem",
     color: "var(--color-text-muted)",
     lineHeight: 1.6,
-    padding: "1rem 1.75rem",
+    padding: "1rem var(--panel-pad)",
     borderBottom: "1px solid var(--color-border)",
     margin: 0,
   },
 
-  breakdownSection: { padding: "1.35rem 1.75rem 1.6rem" },
+  breakdownSection: { padding: "1.35rem var(--panel-pad) 1.6rem" },
   breakdownTitle: { fontSize: "0.9rem", marginBottom: "0.85rem" },
   table: { width: "100%", borderCollapse: "collapse" },
   th: {

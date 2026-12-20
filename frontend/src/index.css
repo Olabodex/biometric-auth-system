@@ -6,7 +6,7 @@
   --color-border: #232938;
   --color-text-primary: #F5F7FA;
   --color-text-secondary: #8B93A7;
-  --color-text-muted: #5C6478;
+  --color-text-muted: #929CB3;
   --color-accent: #3D5AFE;
   --color-accent-hover: #5C75FF;
   --color-accent-dim: rgba(61, 90, 254, 0.12);
@@ -95,4 +95,153 @@ code, .mono {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+:root {
+  --gutter: clamp(0.875rem, 4vw, 1.5rem);
+  --panel-pad: clamp(1rem, 4.5vw, 1.75rem);
+  --page-gap: clamp(1.5rem, 5vw, 2.5rem);
+}
+
+main {
+  overflow-wrap: anywhere;
+}
+
+main :is(input, select, button) {
+  max-width: 100%;
+  min-width: 0;
+}
+
+main :is(input, select) {
+  width: 100%;
+}
+
+main button, nav a {
+  min-height: 44px;
+}
+
+nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body:has([aria-modal="true"]) {
+  overflow: hidden;
+}
+
+.mobile-label {
+  display: none;
+}
+
+.profile-button {
+  color: var(--color-text-primary);
+  line-height: 1.4;
+}
+
+.profile-button .login-action {
+  color: #91a6ff !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 42rem) {
+  :root { --nav-gap: 0.75rem; }
+
+  .site-bar {
+    justify-content: space-between;
+    padding-block: 0.5rem !important;
+    row-gap: 0.375rem !important;
+  }
+
+  .site-bar nav {
+    justify-content: flex-end;
+  }
+
+  .site-bar:has(.wallet-badge) nav {
+    order: 3;
+    flex-basis: 100% !important;
+  }
+
+  .site-bar:has(.wallet-badge) nav a {
+    flex: 1;
+  }
+
+  footer {
+    flex-direction: column;
+    gap: 0.5rem;
+    text-align: center;
+  }
+
+  main :is(input, select) {
+    font-size: 1rem !important;
+    min-height: 46px;
+  }
+
+  .stats-heading, .result-row {
+    flex-direction: column;
+  }
+
+  .result-row { gap: 0.25rem !important; }
+
+  .stats-heading > :last-child {
+    align-self: stretch;
+  }
+
+  .stats-heading button { flex: 1; }
+
+  .rejection-table, .rejection-table tbody { display: block; }
+  .rejection-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .rejection-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-block: 1rem;
+    border-top: 1px solid var(--color-border);
+  }
+  .rejection-table td {
+    padding: 0 !important;
+    border: 0 !important;
+  }
+  .rejection-table td:first-child { flex: 1 0 100%; }
+  .mobile-label { display: inline; }
+
+  .history-row {
+    gap: 0.75rem;
+    padding-inline: var(--gutter) !important;
+  }
+  .history-row > :first-child {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 0.35rem !important;
+  }
+  .history-row > :last-child { text-align: right; }
+}
+
+@media (max-width: 30rem) {
+  .confirm-actions { flex-direction: column-reverse; }
+  .confirm-actions button, main section > button { width: 100% !important; }
+  .site-bar nav a { padding-inline: 0.625rem !important; }
+  .profile-button { gap: 0.5rem !important; }
+  .profile-button .profile-avatar { display: none !important; }
+}
+
+@media (max-width: 23rem) {
+  .site-bar nav { order: 3; flex-basis: 100% !important; }
+  .site-bar nav a { flex: 1; }
+  .deposit-row { flex-direction: column; }
+  .deposit-row input { flex: auto !important; }
+  .history-row { flex-wrap: wrap; }
+}
+
+@media (max-height: 32rem) {
+  header { position: static !important; }
+  .site-bar { min-height: 0 !important; }
 }

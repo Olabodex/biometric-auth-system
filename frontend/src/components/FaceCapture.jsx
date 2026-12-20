@@ -275,6 +275,7 @@ function ReticleOverlay({ locked, hasFace }) {
 
 const styles = {
   wrapper: {
+    width: "100%",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -282,8 +283,8 @@ const styles = {
   },
   videoContainer: {
     position: "relative",
-    width: 320,
-    height: 240,
+    width: "min(100%, 320px, 75dvh)",
+    aspectRatio: "4 / 3",
     borderRadius: "var(--radius-md)",
     overflow: "hidden",
     background: "#000",
@@ -293,6 +294,8 @@ const styles = {
     width: "100%",
     height: "100%",
     objectFit: "cover",
+    position: "absolute",
+    inset: 0,
   },
   reticleSvg: {
     position: "absolute",

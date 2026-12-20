@@ -93,7 +93,7 @@ export default function Dashboard({ onLogout }) {
           <p style={styles.cardSubtext}>
             Simulated faucet for demo purposes — adds testnet play-money to your on-chain balance.
           </p>
-          <div style={styles.depositRow}>
+          <div className="deposit-row" style={styles.depositRow}>
             <input
               style={styles.amountInput}
               type="number"
@@ -196,7 +196,7 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
 
   return (
     <div style={styles.modalOverlay} onClick={onClose}>
-      <div style={styles.modal} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="Transaction" style={styles.modal} onClick={(e) => e.stopPropagation()}>
         {stage === "form" && (
           <>
             <h3 style={{ marginBottom: "1.25rem" }}>New transaction</h3>
@@ -221,7 +221,7 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
                 onChange={(e) => setAmount(e.target.value)}
               />
             </label>
-            <div style={styles.modalActions}>
+            <div className="confirm-actions" style={styles.modalActions}>
               <Button variant="secondary" onClick={onClose}>Cancel</Button>
               <Button disabled={!amount || !recipient} onClick={() => setStage("capture")}>
                 Continue to biometric verification
@@ -302,6 +302,7 @@ function TransactionHistory({ history, walletAddress }) {
         return (
           <div
             key={i}
+            className="history-row"
             style={{
               ...styles.historyRow,
               borderBottom: i < history.length - 1 ? "1px solid var(--color-border)" : "none",
@@ -359,7 +360,7 @@ function EmptyState({ message }) {
 }
 
 const styles = {
-  container: { display: "flex", flexDirection: "column", gap: "2.5rem" },
+  container: { display: "flex", flexDirection: "column", gap: "var(--page-gap)" },
   topBar: {
     display: "flex",
     justifyContent: "space-between",
@@ -370,6 +371,7 @@ const styles = {
   sessionLabel: { fontSize: "0.8rem", color: "var(--color-text-muted)" },
   sessionAddress: { color: "var(--color-text-secondary)" },
   logoutBtn: {
+    flexShrink: 0,
     background: "transparent",
     border: "1px solid var(--color-border)",
     borderRadius: "var(--radius-sm)",
@@ -380,7 +382,7 @@ const styles = {
     cursor: "pointer",
     fontFamily: "inherit",
   },
-  balanceSection: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.25rem" },
+  balanceSection: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 21rem), 1fr))", gap: "1.25rem" },
   balanceCard: { display: "flex", flexDirection: "column", gap: "0.4rem" },
   balanceLabel: { fontSize: "0.8rem", color: "var(--color-text-secondary)" },
   balanceValue: { fontFamily: "var(--font-display)", fontSize: "2.1rem", fontWeight: 600 },
@@ -391,6 +393,7 @@ const styles = {
   cardSubtext: { fontSize: "0.8rem", color: "var(--color-text-muted)", lineHeight: 1.5 },
   depositRow: { display: "flex", gap: "0.6rem", marginTop: "0.5rem" },
   amountInput: {
+    minWidth: 0,
     flex: 1,
     background: "var(--color-surface-raised)",
     border: "1px solid var(--color-border)",
@@ -462,6 +465,8 @@ const styles = {
     marginTop: "0.15rem",
   },
   modalOverlay: {
+    padding: "var(--gutter)",
+    height: "100dvh",
     position: "fixed",
     inset: 0,
     background: "rgba(0,0,0,0.6)",
@@ -474,9 +479,11 @@ const styles = {
     background: "var(--color-surface)",
     border: "1px solid var(--color-border)",
     borderRadius: "var(--radius-md)",
-    padding: "1.75rem",
-    width: 380,
-    maxWidth: "90vw",
+    padding: "var(--panel-pad)",
+    width: "min(100%, 26rem)",
+    maxHeight: "100%",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
   },
   fieldLabel: {
     display: "flex",

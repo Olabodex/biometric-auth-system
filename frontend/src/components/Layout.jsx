@@ -23,7 +23,7 @@ export default function Layout({ children, walletAddress }) {
   return (
     <div style={styles.page}>
       <header style={styles.header}>
-        <div style={styles.headerInner}>
+        <div className="site-bar" style={styles.headerInner}>
           <Link to="/" style={styles.brand}>
             <ScanLogo />
             <span style={styles.brandText}>BioChain</span>
@@ -43,7 +43,7 @@ export default function Layout({ children, walletAddress }) {
             ))}
           </nav>
           {walletAddress && (
-            <div style={styles.walletBadge}>
+            <div className="wallet-badge" style={styles.walletBadge}>
               <span style={styles.walletDot} />
               <span className="mono" style={styles.walletText}>
                 {walletAddress.slice(0, 6)}...{walletAddress.slice(-4)}
@@ -65,7 +65,7 @@ export default function Layout({ children, walletAddress }) {
 
 const styles = {
   page: {
-    minHeight: "100vh",
+    minHeight: "100dvh",
     display: "flex",
     flexDirection: "column",
   },
@@ -80,11 +80,12 @@ const styles = {
   headerInner: {
     maxWidth: 1080,
     margin: "0 auto",
-    padding: "0 1.5rem",
-    height: 64,
+    padding: "0 var(--gutter)",
+    minHeight: 64,
+    flexWrap: "wrap",
     display: "flex",
     alignItems: "center",
-    gap: "2rem",
+    gap: "var(--nav-gap, 2rem)",
   },
   brand: {
     display: "flex",
@@ -140,11 +141,11 @@ const styles = {
     maxWidth: 1080,
     margin: "0 auto",
     width: "100%",
-    padding: "2.5rem 1.5rem 4rem",
+    padding: "var(--page-gap) var(--gutter) 3rem",
   },
   footer: {
     borderTop: "1px solid var(--color-border)",
-    padding: "1.25rem 1.5rem",
+    padding: "1.25rem var(--gutter)",
     display: "flex",
     justifyContent: "space-between",
     maxWidth: 1080,

@@ -182,7 +182,7 @@ export default function Enroll({ onEnrolled }) {
         </p>
       </div>
 
-      <Card style={{ maxWidth: 460, margin: "0 auto" }}>
+      <Card style={{ width: "100%", maxWidth: 460, margin: "0 auto" }}>
         {mode === MODES.SELECT && (
           <div>
             <h3 style={styles.sectionHeading}>Profiles in this browser</h3>
@@ -199,15 +199,15 @@ export default function Enroll({ onEnrolled }) {
               <div style={styles.userList}>
                 {users.map((u) => (
                   <div key={u.wallet_address} style={styles.userRow}>
-                    <button style={styles.userMain} onClick={() => startLogin(u)}>
-                      <span style={styles.userAvatar}>{u.full_name.charAt(0).toUpperCase()}</span>
+                    <button className="profile-button" style={styles.userMain} onClick={() => startLogin(u)}>
+                      <span className="profile-avatar" style={styles.userAvatar}>{u.full_name.charAt(0).toUpperCase()}</span>
                       <span style={styles.userInfo}>
                         <span style={styles.userName}>{u.full_name}</span>
                         <span className="mono" style={styles.userAddress}>
                           {u.wallet_address.slice(0, 8)}...{u.wallet_address.slice(-6)}
                         </span>
                       </span>
-                      <span style={styles.userAction}>Log in →</span>
+                      <span className="login-action" style={styles.userAction}>Log in →</span>
                     </button>
                     <button
                       style={styles.deleteIconBtn}
@@ -287,7 +287,7 @@ export default function Enroll({ onEnrolled }) {
           <div>
             <h3 style={{ marginBottom: "0.5rem" }}>Delete this profile?</h3>
             <div style={styles.deleteTarget}>
-              <span style={styles.userAvatar}>
+              <span className="profile-avatar" style={styles.userAvatar}>
                 {selectedUser.full_name.charAt(0).toUpperCase()}
               </span>
               <span style={styles.userInfo}>
@@ -317,7 +317,7 @@ export default function Enroll({ onEnrolled }) {
               before anything is deleted.
             </p>
 
-            <div style={styles.deleteActions}>
+            <div className="confirm-actions" style={styles.deleteActions}>
               <Button variant="secondary" onClick={backToSelect}>
                 Cancel
               </Button>
@@ -410,7 +410,7 @@ function Field({ label, children }) {
 
 function ResultRow({ label, value }) {
   return (
-    <div style={styles.resultRow}>
+    <div className="result-row" style={styles.resultRow}>
       <span style={styles.resultLabel}>{label}</span>
       <span className="mono" style={styles.resultValue} title={value}>
         {value.length > 22 ? `${value.slice(0, 10)}...${value.slice(-8)}` : value}
@@ -453,9 +453,9 @@ function SuccessIcon() {
 }
 
 const styles = {
-  container: { display: "flex", flexDirection: "column", gap: "2.5rem" },
+  container: { display: "flex", flexDirection: "column", gap: "var(--page-gap)" },
   heroRow: { textAlign: "center", maxWidth: 560, margin: "0 auto" },
-  title: { fontSize: "2rem", marginBottom: "0.75rem" },
+  title: { fontSize: "clamp(1.5rem, 6vw, 2rem)", marginBottom: "0.75rem" },
   subtitle: { color: "var(--color-text-secondary)", fontSize: "0.95rem", lineHeight: 1.6 },
   sectionHeading: { fontSize: "0.95rem", marginBottom: "0.9rem" },
   userList: {
