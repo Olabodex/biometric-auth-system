@@ -70,17 +70,20 @@ class BlockchainService:
         normalized = tx_hash if tx_hash.startswith("0x") else f"0x{tx_hash}"
         return f"{base}/tx/{normalized}"
 
+    def _build_tx(self, function_call):
+        # Storage writes vary by operation and network gas schedule.
+        sender = {"from": self.verifier_address}
+        estimate = function_call.estimate_gas(sender)
+        return function_call.build_transaction({
+            **sender,
+            "nonce": self.w3.eth.get_transaction_count(self.verifier_address, "pending"),
+            "gas": estimate + (estimate + 4) // 5,
+        })
+
     def _send_tx(self, function_call) -> str:
         """Builds, signs, and sends a transaction from the verifier account.
         Returns the transaction hash (hex string)."""
-        nonce = self.w3.eth.get_transaction_count(self.verifier_address)
-        tx = function_call.build_transaction(
-            {
-                "from": self.verifier_address,
-                "nonce": nonce,
-                "gas": 500_000,
-            }
-        )
+        tx = self._build_tx(function_call)
         signed = self.w3.eth.account.sign_transaction(tx, private_key=settings.verifier_private_key)
         tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
         receipt = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
@@ -126,10 +129,7 @@ class BlockchainService:
             amount_wei,
             bytes.fromhex(presented_hash_hex.removeprefix("0x")),
         )
-        nonce = self.w3.eth.get_transaction_count(self.verifier_address)
-        tx = fn.build_transaction(
-            {"from": self.verifier_address, "nonce": nonce, "gas": 500_000}
-        )
+        tx = self._build_tx(fn)
         signed = self.w3.eth.account.sign_transaction(tx, private_key=settings.verifier_private_key)
         tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
         receipt = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
