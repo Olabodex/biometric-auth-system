@@ -34,6 +34,10 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
   const [retryToken, setRetryToken] = useState(0);
   const [method, setMethod] = useState("turn");
   const motion = useRef(null);
+  const captureRef = useRef(onCapture);
+  useEffect(() => {
+    captureRef.current = onCapture;
+  }, [onCapture]);
 
   function chooseMethod(next) {
     motion.current = createMotion(next);
@@ -96,7 +100,7 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
             if (distance <= 0.55) {
               setStatus("captured");
               stopCamera();
-              onCapture({ descriptor: descriptorToArray(descriptor), livenessPassed: true });
+              captureRef.current({ descriptor: descriptorToArray(descriptor), livenessPassed: true });
               return;
             }
             tracker.reset();

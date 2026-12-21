@@ -57,7 +57,11 @@ test("face loss and long gaps discard progress", () => {
 test("offset is invariant under translation, scale and roll", () => {
   for (const [x, y] of [[10, 0], [60, 80]]) {
     const pt = t => ({x: 120 + t*x, y: 200 + t*y});
-    const offset = noseOffset({getLeftEye:()=>[pt(0)], getRightEye:()=>[,,,pt(1)], getNose:()=>[,,,pt(.65)]});
+    const offset = noseOffset({
+      getLeftEye: () => [pt(0)],
+      getRightEye: () => Array(4).fill(pt(1)),
+      getNose: () => Array(4).fill(pt(.65)),
+    });
     assert.ok(Math.abs(offset - .15) < .0001);
   }
 });
