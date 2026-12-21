@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import "./home.css";
 
 const steps = [
-  ["Capture", "Browser · face-api.js", "The camera looks for one face and an open–closed–open blink sequence. The browser extracts 128 numbers from the face. Video stays on your device."],
+  ["Capture", "Browser · face-api.js", "The camera looks for one face and a head turn or one complete blink. The browser extracts 128 numbers from the face. Video stays on your device."],
   ["Match", "FastAPI · PostgreSQL", "The server decrypts the enrolled template and calculates Euclidean distance. A lower distance means a closer match. The browser reports liveness, so a modified client could misreport it."],
   ["Authorize", "Web3.py · Solidity", "The server checks a single-use transfer request and signs with its verifier key. The contract checks the sender’s stored template hash and balance. It trusts the verifier to perform the face match."],
   ["Audit", "Ethereum · Sepolia", "Open a receipt on Etherscan to inspect the public transaction. Wallet addresses, template hashes and storage references remain on-chain even after a local profile is deleted."],

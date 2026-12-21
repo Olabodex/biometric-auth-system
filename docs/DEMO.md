@@ -5,7 +5,7 @@
 ## Walkthrough
 
 1. Launch the demo and choose **Register a new identity**. Select **Use sample details**. Choose 24-hour expiry if you want the off-chain profile to be temporary.
-2. Allow the webcam and follow the blink prompt. The browser requests one or two complete blinks. Enrollment creates a random wallet identifier and starts a 30-minute session.
+2. Allow the webcam and follow the head-turn prompt, then face forward. Select **Single blink** to close and reopen your eyes instead. Enrollment creates a random wallet identifier and starts a 30-minute session.
 3. Add 10 simulated BIO. Start a transaction for 1 BIO to **Demo recipient**, a reserved sink address. Only the contract’s internal ledger changes. No ETH goes to the recipient. The verifier pays Sepolia gas.
 4. Check the receipt, authentication history and API response times. Log out and log back in to test face matching. Add a device passkey before testing a transfer of 100 BIO or more.
 5. Use the trash icon and a matching capture to remove the demo profile. Delete any passkey from your device separately. Closing a tab ends local session access. Clearing site storage loses the browser’s profile list.
@@ -28,7 +28,7 @@ flowchart LR
 |---|---|
 | Isolation | A random browser secret identifies a demo. Its digest scopes profiles. Anyone sharing the browser profile shares that list. |
 | Authentication | Session tokens are stored in session storage, with their digests in the database. A wallet address alone cannot access the wallet API. A compromised browser can leak tokens. |
-| Capture | Camera frames remain in the browser. The client sends a descriptor and reports liveness. A modified client can fabricate those signals. The blink exercise does not establish trusted camera provenance or defeat all replay attacks. |
+| Capture | Camera frames remain in the browser. The client sends a descriptor and reports liveness. A modified client can fabricate those signals. The motion check does not establish trusted camera provenance or defeat all replay attacks. |
 | Matching | The backend decrypts the stored descriptor and compares Euclidean distance against a configured threshold, initially 0.55. The dashboard shows observed outcomes. Recognition rate does not measure false acceptance or false rejection on independently labeled samples. |
 | Transfer approvals | A three-minute one-use intent binds a wallet session, sender, recipient and amount. A WebAuthn assertion with user verification is also required at 100 BIO or above. The threshold applies per transfer. |
 | Blockchain | The contract checks the verifier, registered ciphertext hash and balance. It cannot observe the camera or independently verify a face. Wallet addresses, amounts, template hashes and storage references are public. |

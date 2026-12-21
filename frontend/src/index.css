@@ -245,3 +245,27 @@ body:has([aria-modal="true"]) {
   header { position: static !important; }
   .site-bar { min-height: 0 !important; }
 }
+
+.motion-picker {
+  display: flex;
+  width: min(100%, 320px);
+  gap: 4px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.motion-picker button {
+  flex: 1;
+  border: 0;
+  border-radius: 8px;
+  color: var(--color-text-secondary);
+  font: 600 .87rem var(--font-body);
+  background: transparent;
+}
+
+.motion-picker button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--color-accent);
+}

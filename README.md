@@ -27,7 +27,7 @@ biometric-auth-system/
 ### How a transaction is authorized
 
 1. The server issues a three-minute intent for a specific sender, recipient, amount and wallet session.
-2. The browser requests a blink sequence and extracts a descriptor. For larger transfers, the server also verifies a WebAuthn assertion bound to the intent.
+2. The browser checks for a head turn and return or one complete blink and extracts a descriptor. For larger transfers, the server also verifies a WebAuthn assertion bound to the intent.
 3. The backend consumes the intent and compares the descriptor with the decrypted enrollment template.
 4. After a match the verifier submits the encrypted enrollment template’s hash. The smart contract checks the verifier, stored hash and balance before moving simulated credits.
 5. The dashboard shows the result and links to the public receipt when available.

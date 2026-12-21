@@ -3,9 +3,10 @@ import {
   loadFaceModels,
   detectSingleFace,
   getAverageEAR,
-  EAR_BLINK_THRESHOLD,
   descriptorToArray,
 } from "../utils/faceRecognition";
+
+import { createMotion, noseOffset } from "../utils/motion";
 
 const STATUS_MESSAGES = {
   loading_models: "Loading detection models...",
@@ -13,20 +14,16 @@ const STATUS_MESSAGES = {
   positioning: "Position your face in the frame",
   no_face: "No face detected — move into view",
   multiple_faces: "Only one person should be in frame",
-  awaiting_blink: "Face detected — please blink naturally to confirm liveness",
-  capturing: "Captured — verifying...",
+  center: "Look straight at the camera and hold still",
+  restart: "Let’s try again. Look straight at the camera.",
+  turn: "Turn your head slightly to either side and hold",
+  return: "Turn detected. Face forward again",
+  blink: "Close your eyes for a moment, then reopen",
+  open: "Closure detected. Open your eyes",
   captured: "Capture complete",
   camera_error: "Could not access camera. Check permissions and try again.",
 };
 
-/**
- * The biometric capture component. Shows a live webcam feed with a
- * scanning-reticle overlay (this app's signature visual element). The
- * reticle's corner brackets pulse blue while searching, then lock to
- * solid green once a face is detected and a blink (liveness signal) is
- * confirmed, at which point the 128-d face descriptor is captured and
- * handed to the parent via onCapture.
- */
 export default function FaceCapture({ onCapture, mode = "enroll", autoStart = true }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -35,7 +32,15 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
   const [faceBox, setFaceBox] = useState(null);
 
   const [retryToken, setRetryToken] = useState(0);
-  const [prompt, setPrompt] = useState("");
+  const [method, setMethod] = useState("turn");
+  const motion = useRef(null);
+
+  function chooseMethod(next) {
+    motion.current = createMotion(next);
+    setMethod(next);
+    setStatus("positioning");
+    setFaceBox(null);
+  }
 
   const stopCamera = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -47,11 +52,10 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
 
   useEffect(() => {
     let cancelled = false;
-    let baseline = 0;
-    let closed = false;
-    let remaining = 1 + (crypto.getRandomValues(new Uint8Array(1))[0] % 2);
-    const reset = remaining;
+    motion.current ??= createMotion("turn");
+    motion.current.reset();
     let reference = null;
+    let lastFrame = -1;
 
     function fail() {
       if (cancelled) return;
@@ -62,43 +66,44 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
     async function tick() {
       if (cancelled) return;
       const video = videoRef.current;
-      if (video?.readyState >= 2) {
-        const detection = await detectSingleFace(video);
+      if (video?.readyState >= 2 && video.currentTime !== lastFrame) {
+        lastFrame = video.currentTime;
+        const tracker = motion.current;
+        const time = performance.now();
+        const detection = await detectSingleFace(video, tracker.needsDescriptor);
         if (cancelled) return;
-        if (detection.status !== "ok") {
-          baseline = 0;
-          closed = false;
-          remaining = reset;
+        if (tracker !== motion.current) {
+          reference = null;
+        } else if (detection.status !== "ok") {
+          tracker.reset();
           reference = null;
           setStatus(detection.status);
           setFaceBox(null);
         } else {
           const { detection: det, landmarks, descriptor } = detection.result;
           setFaceBox(det.box);
-          const ear = getAverageEAR(landmarks);
-          if (reference && Math.hypot(...descriptor.map((v, i) => v - reference[i])) > 0.55) {
-            baseline = 0;
-            closed = false;
-            remaining = reset;
+          const stage = tracker.observe({
+            ear: getAverageEAR(landmarks), yaw: noseOffset(landmarks), time,
+          });
+          if ((tracker.needsDescriptor && stage === "center") || stage === "restart") {
             reference = null;
-          }
-          if (!baseline && ear >= EAR_BLINK_THRESHOLD) {
-            baseline = ear;
+          } else if (descriptor && stage === "center") {
             reference = descriptor;
-          } else if (baseline && ear < Math.min(EAR_BLINK_THRESHOLD, baseline * 0.78)) {
-            closed = true;
-          } else if (closed && ear >= baseline * 0.88) {
-            closed = false;
-            remaining--;
           }
-          setStatus("awaiting_blink");
-          setPrompt(!baseline ? "Look straight ahead with eyes open" : closed ? "Open your eyes" :
-            remaining === 2 ? "Blink twice, slowly" : "Blink once, slowly");
-          if (!remaining) {
-            setStatus("captured");
-            stopCamera();
-            onCapture({ descriptor: descriptorToArray(descriptor), livenessPassed: true });
-            return;
+          if (stage === "complete") {
+            const distance = reference && descriptor
+              ? Math.hypot(...descriptor.map((v, i) => v - reference[i])) : Infinity;
+            if (distance <= 0.55) {
+              setStatus("captured");
+              stopCamera();
+              onCapture({ descriptor: descriptorToArray(descriptor), livenessPassed: true });
+              return;
+            }
+            tracker.reset();
+            reference = null;
+            setStatus("restart");
+          } else {
+            setStatus(stage);
           }
         }
       }
@@ -134,7 +139,7 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
     // Keep a capture running through parent rerenders.
   }, [autoStart, retryToken, stopCamera]);
 
-  const isLocked = status === "capturing" || status === "captured";
+  const isLocked = status === "captured";
   const hasFace = faceBox !== null;
 
   return (
@@ -150,7 +155,7 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
         <ReticleOverlay locked={isLocked} hasFace={hasFace} />
       </div>
 
-      <div style={styles.statusRow}>
+      <div role="status" style={styles.statusRow}>
         <span
           style={{
             ...styles.statusDot,
@@ -161,7 +166,7 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
               : "var(--color-text-muted)",
           }}
         />
-        <span style={styles.statusText}>{status === "awaiting_blink" ? prompt : STATUS_MESSAGES[status]}</span>
+        <span style={styles.statusText}>{status === "center" && method === "blink" ? "Hold still with your eyes open" : STATUS_MESSAGES[status]}</span>
       </div>
 
       {status === "camera_error" && (
@@ -170,7 +175,17 @@ export default function FaceCapture({ onCapture, mode = "enroll", autoStart = tr
         </button>
       )}
 
-      {hasFace && <p className="fine">One face detected · 68 landmarks · 128 values</p>}
+      {!isLocked && status !== "camera_error" && (
+        <div className="motion-picker" role="group" aria-label="Camera check">
+          {["turn", "blink"].map(option => (
+            <button key={option} type="button" aria-pressed={method === option}
+              onClick={() => chooseMethod(option)}>
+              {option === "turn" ? "Head turn" : "Single blink"}
+            </button>
+          ))}
+        </div>
+      )}
+      {hasFace && <p style={styles.hint}>Keep your face in the frame. Tap either method to restart.</p>}
 
       {mode === "enroll" && (
         <p style={styles.hint}>

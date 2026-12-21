@@ -317,7 +317,7 @@ function TransactionModal({ users, walletAddress, onClose, onComplete }) {
         {stage === "capture" && (
           <>
             <h3 style={{ marginBottom: "1rem" }}>Verify it's you</h3>
-            <p className="fine">Blink to approve {amount} BIO to {users.find(u => u.wallet_address === recipient)?.full_name}</p>
+            <p className="fine">Complete the camera check to approve {amount} BIO to {users.find(u => u.wallet_address === recipient)?.full_name}</p>
             <FaceCapture mode="verify" onCapture={handleCapture} />
             <button className="text-link" onClick={onClose}>Cancel transfer</button>
           </>

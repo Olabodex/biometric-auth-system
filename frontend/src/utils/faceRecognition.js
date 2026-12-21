@@ -32,15 +32,12 @@ const detectorOptions = new faceapi.TinyFaceDetectorOptions({
 });
 
 /**
- * Runs detection + landmarks + descriptor extraction on a single video
- * frame. Returns null if no face (or more than one face) is found, since
- * an authentication capture should have exactly one clear subject.
+ * Extract landmarks on every frame. Only compute the more expensive
+ * identity descriptor at the start and during the return to center.
  */
-export async function detectSingleFace(videoElement) {
-  const results = await faceapi
-    .detectAllFaces(videoElement, detectorOptions)
-    .withFaceLandmarks()
-    .withFaceDescriptors();
+export async function detectSingleFace(videoElement, identity = true) {
+  const task = faceapi.detectAllFaces(videoElement, detectorOptions).withFaceLandmarks();
+  const results = await (identity ? task.withFaceDescriptors() : task);
 
   if (results.length === 0) {
     return { status: "no_face" };
@@ -52,10 +49,7 @@ export async function detectSingleFace(videoElement) {
 }
 
 /**
- * Eye Aspect Ratio (EAR) — standard metric from Soukupová & Čech (2016)
- * used for blink detection. Falls below a threshold momentarily during a
- * blink and recovers immediately after, which photographs/replayed video
- * loops typically cannot reproduce convincingly on demand.
+ * Eye Aspect Ratio (EAR) is calibrated for each capture.
  */
 function eyeAspectRatio(eyePoints) {
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -71,7 +65,6 @@ export function getAverageEAR(landmarks) {
   return (eyeAspectRatio(leftEye) + eyeAspectRatio(rightEye)) / 2;
 }
 
-export const EAR_BLINK_THRESHOLD = 0.25;
 
 /**
  * Converts a face-api.js Float32Array descriptor into a plain JS array of
